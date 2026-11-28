@@ -425,7 +425,7 @@ progress.amb::-webkit-progress-bar, .ord progress::-webkit-progress-bar { backgr
 .lenstabs .tlink { padding: 0 3px; }
 .office-board, .regional-sockets { display: grid; gap: 6px; }
 .office-board { grid-template-columns: repeat(2,minmax(0,1fr)); padding-block: 6px; }
-.office-space { border: 1px solid var(--rule); border-radius: 4px; padding: 10px; background: var(--panel); display: grid; grid-template-rows: auto auto 28px; gap: 3px; }
+.office-space { border: 1px solid var(--rule); border-radius: 4px; padding: 10px; background: var(--panel); display: grid; grid-template-rows: auto auto auto 28px; gap: 3px; }
 .office-space strong { font-size: 13px; line-height: 1.1; }
 .office-space small { font-size: clamp(10px,2.65vw,12px); color: var(--soft); }
 button.action-socket { min-height: 28px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 1px solid var(--rule); border-radius: 50%; background: var(--stone); box-shadow: inset 0 1px 0 var(--rule); justify-self: end; }
@@ -438,5 +438,10 @@ button.action-socket { min-height: 28px; width: 28px; height: 28px; padding: 0; 
 .statute-group { flex: none; }
 .statute-group summary { cursor: pointer; font-weight: 600; }
 .statute-group summary small { float: right; color: var(--soft); font-weight: 500; border: 1px solid var(--rule); border-radius: 3px; padding: 1px 5px; }
+#lens-stat button { font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.regional-sockets small { color: var(--soft); text-align: center; font-size: 10px; }
+.work-report { flex: none; padding: 8px; border-block: 1px solid var(--rule); font-size: 12px; }
+.work-report ul { padding-left: 16px; margin: 4px 0; }
+.work-report li { margin: 3px 0; }
 </style>
 <div id="app"></div>

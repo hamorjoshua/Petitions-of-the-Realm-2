@@ -233,3 +233,16 @@ test('sanctuary expires from first refuge even when force is attempted again', a
   c.policy.dials.sanctuaryTerm = 0;
   assert.equal(sheltered(s, actor!, target!), false);
 });
+
+test('posted clerks keep four weekly accounts and start a fresh record on reassignment', async () => {
+  const { openCourt, postClerk, hear } = await import('../sim/court/court.ts');
+  const s = found(3), c = openCourt(s, 'cockpit'), clerk = c.clerks![0]!;
+  assert.ok(postClerk(s, clerk.id, {kind: 'slot', slot: 'eyre'}));
+  hear(s, []);
+  assert.equal(clerk.reports?.length, 0);
+  for (let i = 0; i < 6; i++) { s.t++; hear(s, []); }
+  assert.deepEqual(clerk.reports?.map(r => r.week), [s.t-3, s.t-2, s.t-1, s.t]);
+  assert.match(clerk.reports![3]!.text, /tallies/);
+  assert.ok(postClerk(s, clerk.id, {kind: 'idle'}));
+  assert.equal(clerk.reports?.length, 0);
+});
