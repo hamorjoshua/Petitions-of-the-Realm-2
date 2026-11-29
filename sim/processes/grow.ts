@@ -47,14 +47,14 @@ export function grow(s: State): void {
   const holds = holdsByCell(s);
   const homes = new Map<number, Body[]>();
   for (const b of s.bodies) if (b.alive && !b.parts.length) { const l = homes.get(b.home); if (l) l.push(b); else homes.set(b.home, [b]); }
-  // What stands next to a place: a stock gone from it comes back only from there, never from nothing.
-  const N = s.side, before = s.cells.map(c => c.stock.slice());
+  // A living stock grows back from its breeding stock: what has stood on the place, and beside it, over the years.
+  const N = s.side;
+  for (const c of s.cells) c.brood ??= c.stock.slice();
   const seed = (i: number, k: number): number => {
-    if (s.t < P.fallFrom) return 1;
     const x = i % N, y = Math.floor(i / N);
-    let sum = before[i]![k]!, n = 1;
-    if (x > 0) { sum += before[i - 1]![k]!; n++; } if (x < N - 1) { sum += before[i + 1]![k]!; n++; }
-    if (y > 0) { sum += before[i - N]![k]!; n++; } if (y < N - 1) { sum += before[i + N]![k]!; n++; }
+    let sum = s.cells[i]!.brood![k]!, n = 1;
+    if (x > 0) { sum += s.cells[i - 1]!.brood![k]!; n++; } if (x < N - 1) { sum += s.cells[i + 1]!.brood![k]!; n++; }
+    if (y > 0) { sum += s.cells[i - N]!.brood![k]!; n++; } if (y < N - 1) { sum += s.cells[i + N]!.brood![k]!; n++; }
     return P.seedFloor + (1 - P.seedFloor) * Math.min(1, sum / n / (St[k]!.thin || 1));
   };
   for (let i = 0; i < s.cells.length; i++) {
@@ -105,8 +105,10 @@ export function grow(s: State): void {
     }
     // Fertility removed by crops returns through the herds above. Surplus
     // fertility still dissipates, including where the herds have moved on.
-    if (s.t < P.fallFrom) c.soil += (c.soil0 - c.soil) * P.soilMend;
-    else if (c.soil > c.soil0) c.soil -= (c.soil - c.soil0) * P.soilMend;
+    // Soil mends toward its bed, and the bed follows the soil, slowly: a bad run heals, long wear does not.
+    const gap = c.soil0 - c.soil; c.soil += gap * P.soilMend; c.soil0 -= gap * P.broodRate;
+    // The breeding stock follows what stands, slowly.
+    for (let k = 0; k < NS; k++) c.brood![k] = c.brood![k]! + (c.stock[k]! - c.brood![k]!) * P.broodRate;
   }
 
   // What feeds on other things wanders toward where there is more to feed on.

@@ -10,6 +10,9 @@ export interface Cell {
   high: number;
   /** Cover taken off it by work lately, and by whom most: what makes the water run faster below. */
   cleared: number; clearedBy: number;
+  /** The breeding stock of each living thing here: what has stood on the place over the years, which is what it grows back
+   *  from. It follows the standing stock slowly, as the soil's bed follows the soil. (Absent in realms kept from before.) */
+  brood?: number[];
   /** The sacred: holiness (at P.sanctuary or more, force may not be used here); weeks of interdict left; a shrine, if one has
    *  risen here, whose it is, since when, whether sanctioned, and who shares its offerings; and how prone the place is to
    *  being thought holy, fixed at the founding. */
