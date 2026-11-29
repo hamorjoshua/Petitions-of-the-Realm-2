@@ -506,5 +506,15 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .local-story { font: 600 15px/1.3 var(--display); margin: 2px 0 6px; }
 .inspector details summary { font-size: 12px; color: var(--soft); cursor: pointer; padding: 6px 0; }
 .week-result { display: block; border: 0; background: transparent; color: var(--woad); text-align: left; padding: 2px 12px; font: 12px/1.35 var(--ui); cursor: pointer; }
+.rate-row { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.rate-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.rate-title label, .rate-value.adjusted { font-weight: 700; }
+.rate-value { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
+.rate-slider { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 32px; padding: 0; margin: 0; border: 0; cursor: pointer; background: linear-gradient(var(--soft),var(--soft)) center / 1px 8px no-repeat; }
+.rate-slider::-webkit-slider-runnable-track { height: 2px; background: var(--rule); }
+.rate-slider::-moz-range-track { height: 2px; background: var(--rule); }
+.rate-slider::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: -7px; border-radius: 50%; border: 2px solid var(--panel); background: var(--ink); }
+.rate-slider::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--panel); background: var(--ink); }
+.rate-slider:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
 </style>
 <div id="app"></div>

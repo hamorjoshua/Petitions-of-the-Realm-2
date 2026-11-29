@@ -826,10 +826,36 @@ function lawsDeck(): string {
   }).join('');
 }
 const RATE_STEPS = [0.5, 0.75, 1, 1.35, 2];
+const rateLabel = (rate: number): string => rate === 1 ? '1.0×' : rate + '×';
+const rateCost = (k: number, rate: number): string => `${(TOIL[k]! * rate).toFixed(2)} days a unit${rate === 1 ? ', customary' : ''}`;
+
+app.addEventListener('input', e => {
+  const slider = e.target;
+  if (!(slider instanceof HTMLInputElement) || slider.dataset.rateKind === undefined || !s?.court) return;
+  const k = Number(slider.dataset.rateKind), rate = RATE_STEPS[slider.valueAsNumber];
+  if (rate === undefined || !KINDS[k]) return;
+  (s.court.policy.dials.rates ??= KINDS.map(() => 1))[k] = rate;
+  const row = slider.closest('.rate-row')!;
+  const output = row.querySelector('output')!;
+  output.value = rateLabel(rate);
+  output.classList.toggle('adjusted', rate !== 1);
+  slider.setAttribute('aria-valuetext', output.value);
+  row.querySelector('.rate-cost')!.textContent = rateCost(k, rate);
+  // The live controls already reflect this render. Preserve focus on the next simulation paint.
+  document.getElementById('deck')!.dataset.h = dialsDeck();
+});
 function dialsDeck(): string {
   const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
   const groups: [string, string[]][] = [['Food & drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & dress', ['timber', 'fleece', 'cloth']], ['Iron & tools', ['ore', 'blade', 'coulter']]];
-  const row = (id: string): string => { const k = KINDS.findIndex(x => x.id === id); if (k < 0) return ''; const r = rates[k] ?? 1, i = RATE_STEPS.indexOf(r); return `<div class="row"><div><strong>${esc(cap(id === 'haul' ? 'fish' : id === 'brine' ? 'salt' : id))}</strong><div class="small soft">${(TOIL[k]! * r).toFixed(2)} days a unit${r === 1 ? ', customary' : ''}</div></div><div class="step"><button data-rate="${k}:-1" ${i <= 0 ? 'disabled' : ''} aria-label="Lower">−</button><span>${r === 1 ? '1.0× cust.' : r + '×'}</span><button data-rate="${k}:1" ${i >= RATE_STEPS.length - 1 ? 'disabled' : ''} aria-label="Raise">+</button></div></div>`; };
+  const row = (id: string): string => {
+    const k = KINDS.findIndex(kind => kind.id === id);
+    if (k < 0) return '';
+    const rate = rates[k] ?? 1, value = rateLabel(rate);
+    const name = cap(id === 'haul' ? 'fish' : id === 'brine' ? 'salt' : id);
+    return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div>
+      <input type="range" class="rate-slider" id="rate-${k}" min="0" max="4" step="1" value="${RATE_STEPS.indexOf(rate)}" data-rate-kind="${k}" aria-valuetext="${value}">
+      <div class="small soft rate-cost">${rateCost(k, rate)}</div></div>`;
+  };
   const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
   return `<div class="label">Royal measure</div>${pick('measure', d.measure ?? 'kings', [['lords', 'Lord’s bushel'], ['kings', 'King’s standard'], ['small', 'Small']], 'Weights & measures', 'Applies when the next debt or harvest share is paid.')}
     ${pick('boonCap', String(d.boonCap), [['0', '0d'], ['1', '1d'], ['2', '2d'], ['3', '3d'], ['6', 'Unchecked']], 'Lord’s boon-work cap', 'Applies at the next weekly labour call. A low cap relieves tenants and angers lords.')}
@@ -1203,7 +1229,6 @@ function cockpitClick(b: HTMLButtonElement): boolean {
   if (!c) return false;
   if (b.dataset.law) { const [k, v] = b.dataset.law.split(':') as [LawKey, string]; const leg0 = c.legitimacy; setLaw(s, k, v as never); if (c.legitimacy < leg0) doFlash({ legitimacy: 'bad' }); feed.push({ t: s.t, text: `You laid down the law: <strong>${LAW_WORDS[k][0]}: ${LAW_WORDS[k][1].find(x => x[0] === v)![1]}</strong>.`, major: true }); paint(); return true; }
   if (b.dataset.dial) { const [k, d] = b.dataset.dial.split(':') as [keyof Dials, string]; const x = DIALS.find(y => y.key === k)!, i = x.vals.indexOf((c.policy.dials as any)[k]) + Number(d); if (i >= 0 && i < x.vals.length) { setDial(s, k, x.vals[i] as never); doFlash(k === 'tithe' ? { tallies: 'good', legitimacy: 'bad' } : k === 'grainShare' || k === 'timberShare' || k === 'toll' ? { tallies: Number(d) > 0 ? 'good' : 'warn' } : k === 'relief' ? { tallies: 'warn' } : k === 'bailiff' ? (x.vals[i] === 'strict' ? { tallies: 'good', reach: 'bad' } : {}) : {}); } paint(); return true; }
-  if (b.dataset.rate) { const [k, d] = b.dataset.rate.split(':').map(Number) as [number, number], rates = (c.policy.dials.rates ??= KINDS.map(() => 1)), i = RATE_STEPS.indexOf(rates[k] ?? 1) + d; if (i >= 0 && i < RATE_STEPS.length) rates[k] = RATE_STEPS[i]!; paint(); return true; }
   if (b.dataset.dial2) {
     const [key, v] = b.dataset.dial2.split(':') as [string, string];
     if (key === 'measure') c.policy.dials.measure = v as 'lords' | 'kings' | 'small';
