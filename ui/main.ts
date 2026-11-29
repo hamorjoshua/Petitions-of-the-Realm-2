@@ -825,15 +825,16 @@ function lawsDeck(): string {
     }).join('') + '</details>';
   }).join('');
 }
-const RATE_STEPS = [0.5, 0.75, 1, 1.35, 2];
-const rateLabel = (rate: number): string => rate === 1 ? '1.0×' : rate + '×';
-const rateCost = (k: number, rate: number): string => `${(TOIL[k]! * rate).toFixed(2)} days a unit${rate === 1 ? ', customary' : ''}`;
+const rateLabel = (rate: number): string => rate === 1 ? '1.0× cust.' : rate + '×';
+const rateCost = (k: number, rate: number): string => `${(TOIL[k]! * rate).toFixed(2)}d`;
 
 app.addEventListener('input', e => {
   const slider = e.target;
   if (!(slider instanceof HTMLInputElement) || slider.dataset.rateKind === undefined || !s?.court) return;
-  const k = Number(slider.dataset.rateKind), rate = RATE_STEPS[slider.valueAsNumber];
-  if (rate === undefined || !KINDS[k]) return;
+  const k = Number(slider.dataset.rateKind), v = slider.valueAsNumber;
+  if (!Number.isFinite(v) || !KINDS[k]) return;
+  const rate = Math.abs(v) < 0.04 ? 1 : Math.round(Math.pow(2, v) * 100) / 100;
+  if (pressing && rate === 1) slider.value = '0';
   (s.court.policy.dials.rates ??= KINDS.map(() => 1))[k] = rate;
   const row = slider.closest('.rate-row')!;
   const output = row.querySelector('output')!;
@@ -841,20 +842,22 @@ app.addEventListener('input', e => {
   output.classList.toggle('adjusted', rate !== 1);
   slider.setAttribute('aria-valuetext', output.value);
   row.querySelector('.rate-cost')!.textContent = rateCost(k, rate);
+  const group = slider.closest('.rate-group')!;
+  const changed = group.querySelectorAll('.rate-value.adjusted').length;
+  group.querySelector('summary small')!.textContent = `${changed} adjusted`;
   // The live controls already reflect this render. Preserve focus on the next simulation paint.
   document.getElementById('deck')!.dataset.h = dialsDeck();
 });
 function dialsDeck(): string {
   const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
-  const groups: [string, string[]][] = [['Food & drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & dress', ['timber', 'fleece', 'cloth']], ['Iron & tools', ['ore', 'blade', 'coulter']]];
+  const groups: [string, string[]][] = [['Food & Drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & Dress', ['timber', 'fleece', 'cloth']], ['Iron & Tools', ['ore', 'blade', 'coulter']]];
   const row = (id: string): string => {
     const k = KINDS.findIndex(kind => kind.id === id);
     if (k < 0) return '';
     const rate = rates[k] ?? 1, value = rateLabel(rate);
     const name = cap(id === 'haul' ? 'fish' : id === 'brine' ? 'salt' : id);
-    return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div>
-      <input type="range" class="rate-slider" id="rate-${k}" min="0" max="4" step="1" value="${RATE_STEPS.indexOf(rate)}" data-rate-kind="${k}" aria-valuetext="${value}">
-      <div class="small soft rate-cost">${rateCost(k, rate)}</div></div>`;
+    return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><div class="rate-meta"><span class="rate-cost">${rateCost(k, rate)}</span> · <output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div></div>
+      <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"></div>`;
   };
   const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
   return `<div class="label">Royal measure</div>${pick('measure', d.measure ?? 'kings', [['lords', 'Lord’s bushel'], ['kings', 'King’s standard'], ['small', 'Small']], 'Weights & measures', 'Applies when the next debt or harvest share is paid.')}
@@ -865,7 +868,11 @@ function dialsDeck(): string {
     ${pick('sanctuaryTerm', String(d.sanctuaryTerm), [['0', 'None'], ['6', '6w (40 days)'], ['13', '13w'], ['-1', 'Indefinite']], 'Sanctuary Term', 'Checked at the next attempt to use force. Time runs from the first claim on that ground.')}
     ${pick('tallageWeight', String(d.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Tallage / Purveyance Weight', 'Applies at the next staffed collection or requisition. Heavier levies stir greater grievances.')}
     <div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates immediately. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
-    ${groups.map(([g, ids]) => `<div class="label">${g}</div>${ids.map(row).join('')}`).join('')}`;
+    ${groups.map(([g, ids]) => {
+      const open = document.querySelector<HTMLDetailsElement>(`details[data-rgroup="${g}"]`)?.open;
+      const changed = ids.filter(id => (rates[KINDS.findIndex(kind => kind.id === id)] ?? 1) !== 1).length;
+      return `<details class="rate-group" data-rgroup="${g}" ${open ? 'open' : ''}><summary>${esc(g)} <small>${changed} adjusted</small></summary>${ids.map(row).join('')}</details>`;
+    }).join('')}`;
 }
 function workReport(k: Clerk | undefined): string {
   if (!k || inspectingClerk !== k.id || k.target.kind === 'idle') return '';
