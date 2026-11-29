@@ -1052,6 +1052,8 @@ export function toCrown(s: State, k: number, q: number, why: string): void {
 /** The Chancery's writs each season. */
 export const writsMax = (_c: Court): number => 4;
 const spendWrit = (c: Court): boolean => { const n = c.writs ?? writsMax(c); if (n < 1) return false; c.writs = n - 1; return true; };
+/** A King who owes past his limit has no credit: nobody delivers or serves on his tally until he has paid some of it down. */
+const credit = (c: Court): boolean => (c.tallies ?? 0) < P.tallyLimit;
 const tally = (s: State, c: Court, q: number, why: string): void => { const was = c.tallies ?? 0; c.tallies = Math.max(0, was + q); note(s, c, 'tallies', c.tallies - was, why); };
 /** The power a writ for a place is addressed to: its lord, parish or body; else the nearest lord; else its foremost house. */
 export function powerAt(s: State, cell: number): Body | undefined {
@@ -1319,7 +1321,7 @@ function requisition(s: State, c: Court, cell: number, floor: number, deliveries
       const weight = c.policy.dials.tallageWeight ?? 1;
       const want = (3 * weight * ahead[food]! * Kn[gk]!.use) / Kn[gk]!.serves[food]!;
       const sup = suppliers.find(x => x.id !== b.id && x.store[gk]! >= want * 1.5);
-      if (!sup) continue;
+      if (!sup || !credit(c)) continue;
       sup.store[gk] = sup.store[gk]! - want; b.store[gk] = b.store[gk]! + want;
       deliveries.houses++; deliveries.grain += want; deliveries.tallies += want * rateOf(s, gk);
       tally(s, c, want * rateOf(s, gk), 'purveyance');
@@ -1335,7 +1337,8 @@ export function royalClerks(c: Court): Clerk[] {
 }
 
 export function staffed(c: Court | undefined, slot: RealmSlot): boolean {
-  return !!c?.clerks?.some((k, i) => (!c.policy.weak || i < 2) && !k.transit && k.target.kind === 'slot' && k.target.slot === slot);
+  if (slot === 'eyre' && c && !credit(c)) return false;
+  return !!c?.clerks?.some(k => !k.transit && k.target.kind === 'slot' && k.target.slot === slot);
 }
 
 export function postClerk(s: State, id: number, target: ClerkTarget): boolean {
@@ -1412,6 +1415,7 @@ function clerksWeek(s: State, c: Court): void {
     if (k.transit || k.target.kind !== 'slot') continue;
     switch (k.target.slot) {
       case 'eyre':
+        if (!credit(c)) { recordWork(k, s.t, 'The justices would not ride on an unpaid tally.'); break; }
         tally(s, c, P.eyreCost / 26, 'the royal eyre');
         recordWork(k, s.t, `Held the eyre on ${(P.eyreCost / 26).toFixed(1)} tallies.`, `Eyre issued ${(P.eyreCost / 26).toFixed(1)} tallies.`);
         break;
