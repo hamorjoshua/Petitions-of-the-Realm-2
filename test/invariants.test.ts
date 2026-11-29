@@ -379,3 +379,41 @@ test('statute counters record enforcement, ignore a weak Crown and roll once per
   rollStatuteYear(s);
   assert.deepEqual(p.statuteHits,{forest:2});
 });
+
+test('nothing replenishes itself once the King has left: soil, and stocks stripped bare', async () => {
+  const { grow } = await import('../sim/processes/grow.ts');
+  const { P, St } = await import('../sim/tables.ts');
+  const herd = St.findIndex(r => r.dung), shoal = St.findIndex(r => r.id === 'shoal');
+  const worn = (t: number): [number, number] => {
+    const s = found(3);
+    s.t = t;
+    for (const c of s.cells) { c.stock[herd] = 0; c.stock[shoal] = 0; }
+    const i = s.cells.findIndex(c => c.pot[shoal]! > 0), land = s.cells.findIndex(c => c.soil0 > 0.3);
+    s.cells[land]!.soil = s.cells[land]!.soil0 * 0.5;
+    const before = s.cells[land]!.soil;
+    grow(s);
+    return [s.cells[land]!.soil - before, s.cells[i]!.stock[shoal]!];
+  };
+  const [mendBefore, fishBefore] = worn(P.fallFrom - 10), [mendAfter, fishAfter] = worn(P.fallFrom + 10);
+  assert.ok(mendBefore > 0, 'in the founding years worn soil mends of itself');
+  assert.ok(mendAfter <= 0, 'after them it does not, with no herds on it');
+  assert.ok(fishAfter > 0 && fishAfter < fishBefore, `a shoal stripped bare, with none beside it, comes back more slowly (${fishAfter} against ${fishBefore})`);
+  assert.ok(Math.abs(fishAfter / fishBefore - P.seedFloor) < 0.05, 'at the floor rate');
+});
+
+test('a stinted forest spares any living stock run thin', async () => {
+  const { head } = await import('../sim/util.ts');
+  const { openCourt, setLaw, workBarred } = await import('../sim/court/court.ts');
+  const { Rc, St } = await import('../sim/tables.ts');
+  const s = found(3);
+  openCourt(s, 'cockpit');
+  const shoal = St.findIndex(r => r.id === 'shoal'), netting = Rc.find(r => r.from.some(([st]) => st === shoal))!;
+  const cell = s.cells.findIndex(c => c.pot[shoal]! > 0), b = s.bodies.find(x => x.alive && !x.parts.length && x.members.length)!;
+  head(s, b)!.scruple = 0.9;
+  s.cells[cell]!.stock[shoal] = St[shoal]!.thin / 2;
+  assert.ok(!workBarred(s, b, cell, netting), 'with no assize laid down, a thin shoal may be fished');
+  setLaw(s, 'forest', 'stinted');
+  assert.ok(workBarred(s, b, cell, netting), 'under a stinted forest it may not');
+  s.cells[cell]!.stock[shoal] = St[shoal]!.thin * 2;
+  assert.ok(!workBarred(s, b, cell, netting), 'a shoal standing well may');
+});

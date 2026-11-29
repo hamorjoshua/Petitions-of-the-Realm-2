@@ -180,6 +180,11 @@ export const P = {
 
   // A person
   hurt: 0.1, heal: 0.1,
+  /** Nothing replenishes itself; replenishment is always somebody's work. From the week the King leaves (fallFrom): a body
+   *  wholly unfed keeps only this share of its mending (healFloor); a living stock regenerates only as far as it still
+   *  stands here and next door, down to this share of its old rate when stripped (seedFloor); and worn soil is restored
+   *  only by herds. Before that week the realm is founded under the kinder rules, so every reign begins whole. */
+  fallFrom: 0, healFloor: 0.75, seedFloor: 0.5,
   age0: 0.01, ageFrom: 60, ageRate: 8, infant: 0.05, infantSpan: 26,
   workFrom: 7, workFull: 16, workWane: 55, workEnd: 80,
   eatLeast: 0.4, eatFull: 14,

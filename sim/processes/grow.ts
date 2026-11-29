@@ -47,6 +47,16 @@ export function grow(s: State): void {
   const holds = holdsByCell(s);
   const homes = new Map<number, Body[]>();
   for (const b of s.bodies) if (b.alive && !b.parts.length) { const l = homes.get(b.home); if (l) l.push(b); else homes.set(b.home, [b]); }
+  // What stands next to a place: a stock gone from it comes back only from there, never from nothing.
+  const N = s.side, before = s.cells.map(c => c.stock.slice());
+  const seed = (i: number, k: number): number => {
+    if (s.t < P.fallFrom) return 1;
+    const x = i % N, y = Math.floor(i / N);
+    let sum = before[i]![k]!, n = 1;
+    if (x > 0) { sum += before[i - 1]![k]!; n++; } if (x < N - 1) { sum += before[i + 1]![k]!; n++; }
+    if (y > 0) { sum += before[i - N]![k]!; n++; } if (y < N - 1) { sum += before[i + N]![k]!; n++; }
+    return P.seedFloor + (1 - P.seedFloor) * Math.min(1, sum / n / (St[k]!.thin || 1));
+  };
   for (let i = 0; i < s.cells.length; i++) {
     const c = s.cells[i]!, temp = s.sky.temp[i]!;
     for (let k = 0; k < NS; k++) {
@@ -55,7 +65,7 @@ export function grow(s: State): void {
       const x = c.stock[k]!, K = bear(c, k);
       if (K <= 0) { if (x > 0) c.stock[k] = x * 0.5; continue; }
       if (temp >= r.lo) {
-        const g = r.r * x * (1 - x / K) + r.self * (1 - x / K);
+        const g = r.r * x * (1 - x / K) + r.self * (1 - x / K) * (r.self ? seed(i, k) : 1);
         c.stock[k] = Math.max(0, x + g);
         if (r.drain && g > 0) c.soil = Math.max(0.05, c.soil - r.drain * g);
       } else if (temp < r.kill && r.frost > 0 && x > 0) {
@@ -71,7 +81,7 @@ export function grow(s: State): void {
       const r = St[k]!, x = c.stock[k]!;
       if (!r.eater) continue;
       const thrives = r.wet ? Math.max(0, c.wet - 1.2) * 5 : 1;
-      if (x <= 0) { c.stock[k] = r.self * c.pot[k]! * Math.min(1, thrives); continue; }
+      if (x <= 0) { c.stock[k] = r.self * c.pot[k]! * Math.min(1, thrives) * seed(i, k); continue; }
       if (temp < r.kill && r.frost > 0) { c.stock[k] = x * (1 - r.frost) < 0.05 ? 0 : x * (1 - r.frost); continue; }
       let fed = 1;
       for (const [prey, each] of r.eats) {
@@ -95,7 +105,8 @@ export function grow(s: State): void {
     }
     // Fertility removed by crops returns through the herds above. Surplus
     // fertility still dissipates, including where the herds have moved on.
-    if (c.soil > c.soil0) c.soil -= (c.soil - c.soil0) * P.soilMend;
+    if (s.t < P.fallFrom) c.soil += (c.soil0 - c.soil) * P.soilMend;
+    else if (c.soil > c.soil0) c.soil -= (c.soil - c.soil0) * P.soilMend;
   }
 
   // What feeds on other things wanders toward where there is more to feed on.

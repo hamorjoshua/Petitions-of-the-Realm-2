@@ -847,9 +847,9 @@ export const STATUTE_PARTS: Record<StatutePart, { title: string; summary: string
 };
 export const STATUTES: { key: LawKey; part: StatutePart; name: string; options: [string, string][]; none: string; effects: Record<string,string> }[] = [
   { key: 'forest', part: 'land', name: 'Assize of the forest', options: [['free', 'Free'], ['stinted', 'Stinted'], ['kings', 'King’s forest']], none: 'free', effects: {
-    free: "Houses may clear woodland freely, increasing timber supply and downstream flood risk.",
-    stinted: "Houses stop clearing cells past the stint, preserving cover downstream.",
-    kings: "Houses may clear only their home ground, protecting watersheds and narrowing the timber supply.",
+    free: "Houses may clear woodland and take from herds and shoals freely, even when they are run thin and will be slow to recover.",
+    stinted: "Houses stop clearing cells past the stint, and leave any herd, shoal or wood run thin until it recovers. Hungry at first; the stocks and the soil come back.",
+    kings: "Houses may clear only their home ground, and leave any herd, shoal or wood run thin until it recovers.",
   } },
   { key: 'movement', part: 'kin', name: 'Movement & ties', options: [['free', 'Free'], ['customary', 'Customary'], ['bound', 'Bound']], none: 'customary', effects: {
     free: "Tenants can leave a poor holding without giving notice.",
@@ -996,13 +996,20 @@ export function obeys(s: State, b: Body, cell: number): boolean {
   return scruple + presence + (underWatch(s) ? 0.2 : 0) >= 0.5;
 }
 
+/** Under a stinted forest (or the King's), nothing is taken from a living stock that stands below its thinning level. */
+function stintBars(s: State, cell: number, recipe: typeof Rc[number]): boolean {
+  const f = statute(s, 'forest');
+  if (f !== 'stinted' && f !== 'kings') return false;
+  return recipe.from.some(([st]) => { const r = St[st]!; return !r.sown && (r.r > 0 || r.self > 0) && s.cells[cell]!.stock[st]! < r.thin; });
+}
 /** Use the same legal test when planning a job and when carrying it out. */
 export function workBarred(s: State, b: Body, cell: number, recipe: typeof Rc[number]): boolean {
   const local = designationAt(s, cell);
   if (local?.kind === 'forest' && recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5))
     return cover(b.store, askAhead(s,b))[BY_HARM[0]!]! >= P.short;
   const luxury = local?.kind !== 'liberty' && !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted';
-  const forest = recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home);
+  // A stinted forest also spares any living stock run thin: the herd, the shoal and the wood are left to recover.
+  const forest = (recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home)) || stintBars(s, cell, recipe);
   if (!(luxury || forest) || !obeys(s,b,cell)) return false;
   if (luxury) hitStatute(s,'sumptuary');
   if (forest && !s.cells[cell]!.works?.reserve) hitStatute(s,'forest');

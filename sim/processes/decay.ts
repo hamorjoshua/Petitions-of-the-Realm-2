@@ -42,7 +42,7 @@ export function decay(s: State): void {
       const years = P.age0 * exp((age - P.ageFrom) / P.ageRate) + P.infant * exp((-age * 52) / P.infantSpan);
       p.fed = met;
       // Unmet needs slow recovery from accumulated wear.
-      const recovery = Math.max(0, 1 - lackHarm);
+      const floor = s.t < P.fallFrom ? 1 : P.healFloor, recovery = floor + (1 - floor) * Math.max(0, 1 - lackHarm);
       p.wear = Math.max(0, p.wear + P.hurt * lackHarm + years - P.heal * recovery * p.wear);
       if (p.wear <= p.sound) continue;
       p.alive = false;
