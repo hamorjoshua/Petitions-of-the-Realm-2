@@ -316,7 +316,7 @@ div.kpi { cursor: default; }
 .orders button:disabled { border-color: var(--rule); color: var(--soft); }
 progress.amb, .ord progress { height: 3px; appearance: none; -webkit-appearance: none; border: 0; background: var(--rule); }
 progress.amb::-webkit-progress-bar, .ord progress::-webkit-progress-bar { background: var(--rule); } progress.amb::-webkit-progress-value, .ord progress::-webkit-progress-value { background: var(--ink); } progress.amb.over::-webkit-progress-value { background: var(--red); }
-.list.chron li { font-family: var(--display); font-size: 14px; line-height: 1.45; border-bottom: 1px solid var(--rule); padding: 8px 0 8px 10px; border-left: 2px solid transparent; }
+.dock .half .list.chron li { font-family: var(--display); font-size: 14px; line-height: 1.45; border-bottom: 1px solid var(--rule); padding: 8px 0 8px 8px; border-left: 2px solid transparent; }
 .list.chron li .label { font-family: var(--body); margin-right: 4px; } .list.chron li .small { font-family: var(--body); }
 .list.chron li.major { border-left-color: var(--red); } .list.chron li.era { border-left-color: var(--amber); background: none; } .list.chron li.watch { border-left-color: var(--blue); }
 /* The place inspector */
@@ -328,7 +328,8 @@ progress.amb::-webkit-progress-bar, .ord progress::-webkit-progress-bar { backgr
 .alinks { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
 .alink { border: 0; background: none; color: var(--blue); font-weight: 600; font-size: 13px; padding: 4px 0; min-height: 28px; cursor: pointer; border-radius: 0; display: inline-flex; gap: 4px; align-items: baseline; }
 .alink small { color: var(--soft); font-weight: 400; font-size: 11px; } .alink:disabled { color: var(--soft); font-weight: 500; cursor: default; }
-.alinks.build { border-top: 1px solid var(--rule); padding-top: 6px; } .alinks.build .label { margin-right: -4px; }
+.alinks.build { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 6px; border-top: 1px solid var(--rule); padding-top: 6px; } .alinks.build .label { grid-column: 1 / -1; font-size: 10px; }
+.alinks.build .alink { flex-direction: column; gap: 0; align-self: start; text-align: left; }
 .houses { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
 .houses li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--rule); font-size: 12px; } .houses li span:nth-child(2) { flex: 1; }
 #legend .legend-scale { background: var(--panel); border: 1px solid var(--rule); border-radius: 2px; } #legend { bottom: calc(48px + env(safe-area-inset-bottom, 0px) + 8px); }
@@ -480,7 +481,8 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .statute-group summary small { border: 0; text-transform: uppercase; font-size: 10px; letter-spacing: .06em; }
 .statute-group summary small.has-active { color: var(--woad); background: color-mix(in srgb,var(--woad) 10%,var(--panel)); border-radius: 10px; }
 .dock .half .schedule-note { padding: 4px 0 12px; margin: 0 0 8px; border-bottom: 1px solid var(--rule); font: italic 12.5px/1.4 var(--display); color: var(--soft); }
-.step { box-sizing: border-box; width: 122px; min-width: 122px; height: 30px; justify-content: space-between; }
+.step { box-sizing: border-box; width: 122px; min-width: 122px; height: 30px; justify-content: space-between; padding: 0 8px; }
+.step span { flex: 1; min-width: 0; white-space: nowrap; }
 .step button { padding: 0; }
 .pills button[aria-pressed="true"], .seg button[aria-pressed="true"], .lensseg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .power .lname, .power-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
