@@ -459,7 +459,8 @@ function passWeek(): void {
 // --- The cockpit: the realm runs on its own. The regent trims it with laws, the treasury and clerks, and gives orders place by place ---
 
 let mode: Mode = 'cockpit';
-let speed: 0 | 1 | 5 | 20 = 0, acc = 0, lastFrame = 0, lastPaint = 0, dirty = false;
+let speed: 0 | 1 | 5 | 20 = 0, acc = 0, lastFrame = 0, lastPaint = 0, weekChanged = false;
+let pressing = false, dirty = false;
 type Lens = 'want' | 'factions' | 'sacred' | 'jurisdiction' | 'ecology';
 let view: 'map' | 'chronicle' = 'map', deck: 'laws' | 'dials' | 'powers' | 'clerks' | 'chronicle' = 'laws', lens: Lens = 'want';
 /** Whether the dock's half-sheet is up, and whether the map key is showing. */
@@ -900,7 +901,7 @@ function shell(): void {
     <div id="legend"></div>
     <footer class="dock"><div class="half" id="deck"></div><nav class="tabs">${tabs.map(d => `<button data-deck="${d}" aria-pressed="${dockOpen && deck === d}">${({ laws: 'Laws', dials: 'Assize', powers: 'Powers', clerks: 'Offices', chronicle: 'Chronicle' })[d]}</button>`).join('')}</nav></footer></div>`;
   zoom = 1; panX = 0; panY = 0;
-  paint(true);
+  paint();
 }
 /** Pan so a place sits in the middle of the screen. */
 function centreOn(cell: number): void {
@@ -911,10 +912,29 @@ function centreOn(cell: number): void {
   clampPan(); applyZoom();
 }
 const swap = (id: string, html: string): void => { const el = document.getElementById(id); if (el && el.dataset.h !== html) { const top = el.scrollTop; el.innerHTML = html; el.dataset.h = html; el.scrollTop = top; } };
-function paint(force = false): void {
+const pressedPointers = new Set<number>();
+document.addEventListener('pointerdown', e => {
+  pressedPointers.add(e.pointerId);
+  pressing = true;
+}, true);
+
+function releasePointer(e: PointerEvent): void {
+  pressedPointers.delete(e.pointerId);
+  pressing = pressedPointers.size > 0;
+  if (!pressing && dirty) setTimeout(() => {
+    if (pressing || !dirty) return;
+    dirty = false;
+    if (document.querySelector('.cockpit.full')) paint();
+  }, 0);
+}
+document.addEventListener('pointerup', releasePointer, true);
+document.addEventListener('pointercancel', releasePointer, true);
+
+function paint(): void {
+  if (pressing) { dirty = true; return; }
+  dirty = false;
   const cockpit = document.querySelector<HTMLElement>('.cockpit.full');
   if (cockpit && s) cockpit.dataset.season = seasonOf(s.t);
-  if (force) for (const id of ['strip', 'view', 'deck', 'sheet', 'lensbar', 'legend']) { const el = document.getElementById(id); if (el) el.dataset.h = ''; }
   document.querySelectorAll<HTMLButtonElement>('[data-deck]').forEach(b => b.setAttribute('aria-pressed', String(dockOpen && b.dataset.deck === deck)));
   document.querySelector('.dock')?.classList.toggle('open', dockOpen);
   swap('strip', strip());
@@ -1009,9 +1029,9 @@ function frame(now: number): void {
     const dt = Math.min(0.25, (now - (lastFrame || now)) / 1000);
     acc = Math.min(3, acc + dt * RATE[speed]);
     const t0 = performance.now();
-    while (acc >= 1 && speed > 0 && performance.now() - t0 < 14) { acc -= 1; tickWeek(); dirty = true; }
+    while (acc >= 1 && speed > 0 && performance.now() - t0 < 14) { acc -= 1; tickWeek(); weekChanged = true; }
     if (speed === 0) acc = 0;
-    if (dirty && now - lastPaint > 250) { paint(); dirty = false; lastPaint = now; }
+    if (weekChanged && now - lastPaint > 250) { paint(); weekChanged = false; lastPaint = now; }
   }
   lastFrame = now;
   requestAnimationFrame(frame);
