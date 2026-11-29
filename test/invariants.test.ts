@@ -246,3 +246,15 @@ test('posted clerks keep four weekly accounts and start a fresh record on reassi
   assert.ok(postClerk(s, clerk.id, {kind: 'idle'}));
   assert.equal(clerk.reports?.length, 0);
 });
+
+test('appointing a warden caps Reach immediately and records only the applied gain', async () => {
+  const { openCourt, actOn } = await import('../sim/court/court.ts');
+  for (const reach of [4.75, 5]) {
+    const s = found(3), c = openCourt(s, 'cockpit');
+    c.reach = reach;
+    const lord = s.bodies.find(b => b.alive && b.rank === 'lord')!;
+    assert.ok(actOn(s, lord.id, 'warden'));
+    assert.equal(c.reach, 5);
+    assert.equal(c.ledger?.find(e => e.why === 'a warden appointed')?.d ?? 0, 5 - reach);
+  }
+});

@@ -6,6 +6,7 @@
 // or for the realm; once there is a rule, like cases are settled below and the regent never sees them.
 // Nothing here names a kind of case. A matter's shape is read off the bond, the need and the parties.
 
+import { clamp } from '../math.ts';
 import { BY_HARM, KINDS, Kn, NEEDS, NK, NN, P, Rc, St, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
 import { around, debtTerm, sanctuaryOpen, bond, dist, setTie, fellows, grown, head, hearthIndex, kinOf, leaves, living, might, near, rec, top, warm } from '../util.ts';
@@ -51,7 +52,11 @@ function relieve(s: State, c: Court, to: Body, need: number): number {
 }
 
 /** Move a gauge, and note why. */
-const gauge = (s: State, c: Court, g: 'legitimacy' | 'reach', d: number, why: string): void => { c[g] += d; note(s, c, g, d, why); };
+const gauge = (s: State, c: Court, g: 'legitimacy' | 'reach', d: number, why: string): void => {
+  const before = c[g];
+  c[g] = clamp(before + d, 0, 5);
+  note(s, c, g, c[g] - before, why);
+};
 const note = (s: State, c: Court, g: 'legitimacy' | 'reach' | 'store' | 'tallies', d: number, why: string): void => {
   if (Math.abs(d) < 1e-6) return;
   const l = (c.ledger ??= []), last = l[l.length - 1];
@@ -2055,7 +2060,6 @@ export function hear(s: State, rulings: Ruling[]): void {
     c.collected = 0;
   }
   policyWeek(s, c);
-  c.legitimacy = Math.max(0, Math.min(5, c.legitimacy)); c.reach = Math.max(0, Math.min(5, c.reach));
   c.standing = Math.min(c.legitimacy, c.reach);
 }
 

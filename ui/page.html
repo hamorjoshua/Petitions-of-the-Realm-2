@@ -481,8 +481,8 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .statute-group summary small { border: 0; text-transform: uppercase; font-size: 10px; letter-spacing: .06em; }
 .statute-group summary small.has-active { color: var(--woad); background: color-mix(in srgb,var(--woad) 10%,var(--panel)); border-radius: 10px; }
 .dock .half .schedule-note { padding: 4px 0 12px; margin: 0 0 8px; border-bottom: 1px solid var(--rule); font: italic 12.5px/1.4 var(--display); color: var(--soft); }
-.step { box-sizing: border-box; width: 122px; min-width: 122px; height: 30px; justify-content: space-between; padding: 0 8px; }
-.step span { flex: 1; min-width: 0; white-space: nowrap; }
+.step { box-sizing: border-box; display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; width: 134px; min-width: 134px; height: 30px; padding: 0 8px; }
+.step span { min-width: 0; text-align: center; white-space: nowrap; }
 .step button { padding: 0; }
 .pills button[aria-pressed="true"], .seg button[aria-pressed="true"], .lensseg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .power .lname, .power-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

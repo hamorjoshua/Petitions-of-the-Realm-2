@@ -2,6 +2,7 @@ import type { Clerk, Posture, RealmSlot } from '../sim/types.ts';
 // The screen. A reader and a player's hands: it shows what the court knows and passes rulings to it.
 // It changes the realm only through `hear` and `advance`.
 
+import { clamp } from '../sim/math.ts';
 import { found } from '../sim/found.ts';
 import { advance } from '../sim/step.ts';
 import { LAWS as LAWS_ALL, STATUTES, clerkRegion, clerkTravel, commission, powerAt, whyNotCommission, writsMax, levies, actOn, freshDials, moveSeat, whyNotSeat, powersOf, underPower, whyNotAct, audience, build, clearingBarred, freshLaws, timberKind, whyNotBuild, cuts, hear, inscribeLaw, postClerk, royalClerks, judgeOf, localPower, openCourt, planesOf, setDial, setLaw, suretyFor, type Plane, type Ruling, type Width } from '../sim/court/court.ts';
@@ -968,6 +969,10 @@ function resume(): void {
   try {
     const j = JSON.parse(localStorage.getItem(SAVE)!);
     s = j.s; R = new Readers();
+    if (s.court) {
+      s.court.reach = clamp(s.court.reach, 0, 5);
+      s.court.legitimacy = clamp(s.court.legitimacy, 0, 5);
+    }
     // A realm kept under the old laws keeps its works and its history, but its laws begin again.
     if (s.court && !('forest' in s.court.policy.laws)) Object.assign(s.court.policy, freshLaws());
     if (s.court) { const f = freshLaws(), pol = s.court.policy; for (const k of LAWS_ALL) { if (!(k in pol.laws)) { pol.laws[k] = f.laws[k]; pol.lawSetAt[k] = -1; pol.inscribed[k] = false; pol.lawHits[k] = 0; } } }
