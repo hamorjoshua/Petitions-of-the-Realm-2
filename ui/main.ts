@@ -472,7 +472,7 @@ let dockOpen = false, keyOpen = false;
 let focusPower = -1;
 let picked = -1, majorOnly = false;
 /** The gauges a season back, for the arrows; which gauge's breakdown is open; which gauges are flashing, until when. */
-let hist: { t: number; legitimacy: number; reach: number; tallies: number }[] = [];
+let hist: { t: number; souls: number; soil: number; tallies: number }[] = [];
 let openGauge: '' | 'legitimacy' | 'reach' | 'tallies' = '';
 let flash: Partial<Record<'legitimacy' | 'reach' | 'tallies', 'good' | 'bad' | 'warn'>> = {}, flashTimer = 0;
 /** Houses ("b:12") and places ("c:40") the regent is following. */
@@ -492,13 +492,13 @@ const DIALS: { key: keyof Dials; name: string; vals: (number | string)[]; show: 
   { key: 'grainShare', name: 'Grain levy', vals: [0, 0.05, 0.1, 0.15, 0.2], show: v => `${Math.round(v * 100)}%`, hint: 'Of every harvest from sown ground, to the bailiffs. Feeds the store; weighs on every house.' },
   { key: 'timberShare', name: 'Timber levy', vals: [0, 0.05, 0.1, 0.15, 0.2], show: v => `${Math.round(v * 100)}%`, hint: 'Of all timber cut. It pays for works.' },
   { key: 'boonCap', name: 'Boon-work cap', vals: [0, 1, 2, 3, 6], show: v => `${v} days`, hint: 'The most a lord may draw from a tenant each week. Below three, tenants are calmer and lords aggrieved.' },
-  { key: 'tithe', name: 'The tithe', vals: ['protected', 'shared', 'taxed'], show: v => ({ protected: 'Protected', shared: 'A quarter', taxed: 'A half' })[v as string]!, hint: 'What of the church’s tithes comes to the store. It costs legitimacy each season, and the priests’ goodwill.' },
+  { key: 'tithe', name: 'The tithe', vals: ['protected', 'shared', 'taxed'], show: v => ({ protected: 'Protected', shared: 'A quarter', taxed: 'A half' })[v as string]!, hint: 'What of the church’s tithes comes to the store. It costs the priests’ goodwill.' },
   { key: 'toll', name: 'Tolls', vals: [0, 0.05, 0.12], show: v => `${Math.round(v * 100)}%`, hint: 'Of goods traded between valleys, to the store.' },
   { key: 'relief', name: 'Relief floor', vals: ['off', 'starving', 'want'], show: v => ({ off: 'Off', starving: 'Starving', want: 'In want' })[v as string]!, hint: 'Up to three houses a week below the floor are fed from the store.' },
-  { key: 'bailiff', name: 'Bailiff posture', vals: ['light', 'regular', 'strict'], show: v => ({ light: 'Light', regular: 'Regular', strict: 'Strict inquest' })[v as string]!, hint: 'Light: twice a year, and they never take. Strict: every six weeks, and hidden shares and false claims are found out, at a cost to your reach.' },
+  { key: 'bailiff', name: 'Bailiff posture', vals: ['light', 'regular', 'strict'], show: v => ({ light: 'Light', regular: 'Regular', strict: 'Strict inquest' })[v as string]!, hint: 'Light: twice a year, and they never take. Strict: every six weeks, and hidden shares and false claims are found out.' },
 ];
 const slots: Record<RealmSlot, [string, string]> = {
-  eyre: ['General Eyre', 'Gain reach and legitimacy each week at a small cost in tallies.'],
+  eyre: ['General Eyre', 'Hidden shares, false claims and dealing off the assize are found out, at a small cost in tallies.'],
   inquest: ['Court of Inquest', 'Recover concealed shares and uncover fabricated debts.'],
   tallage: ['Pipe Roll & Tallage', 'Collect estate dues to retire tallies. The levy stirs grievances.'],
   stay: ['Writ of Stay', 'Suspend seizures and extra boon labour. Grievances ease and credit tightens.'],
@@ -519,8 +519,8 @@ const WORKS: [WorkKey, string, string, string][] = [
   ['granary', 'Granary', '▣', 'Houses here and next door put by part of what they hold beyond ten weeks’ food, and draw on it in want. It spoils slowly.'],
   ['dike', 'Dike', '═', 'Raises the bank: the river must run much higher before it floods this place.'],
   ['reserve', 'Forest reserve', '♣', 'No one may clear the woods here, so the water upstream of others runs slower.'],
-  ['post', 'Bailiff’s post', '⚑', 'Houses within two places do not join factions, grievance fades faster, and your reach grows a little each season.'],
-  ['chapel', 'Endowed chapel', '✝', 'The place grows holier, grievance near it fades faster, and your legitimacy grows a little each season.'],
+  ['post', 'Bailiff’s post', '⚑', 'Houses within two places do not join factions, and grievance fades faster.'],
+  ['chapel', 'Endowed chapel', '✝', 'The place grows holier, and grievance near it fades faster.'],
 ];
 const LEGEND: Record<Lens, string> = {
   want: 'Denser crimson hatching marks a larger share of households short of essentials.',
@@ -539,15 +539,13 @@ const lensCycle: Record<Lens,string> = {
 
 const talliesNow = (): number => s.court?.tallies ?? 0;
 /** Up, down or level against a season ago. */
-function trend(g: 'legitimacy' | 'reach' | 'tallies'): string {
-  const c = s.court!, then = hist.find(h => h.t >= s.t - 13) ?? hist[0];
+const soulsNow = (): number => s.people.filter(p => p.alive).length;
+const soilNow = (): number => s.cells.reduce((a, c) => a + c.soil, 0) / s.cells.length;
+function trend(g: 'souls' | 'soil' | 'tallies'): string {
+  const then = hist.find(h => h.t >= s.t - 13) ?? hist[0];
   if (!then || then.t >= s.t) return '';
-  const now = g === 'tallies' ? talliesNow() : c[g], was = (then as any)[g] ?? now, eps = g === 'tallies' ? Math.max(2, was * 0.03) : 0.05;
+  const now = g === 'tallies' ? talliesNow() : g === 'souls' ? soulsNow() : soilNow(), was = then[g] ?? now, eps = g === 'soil' ? 0.004 : Math.max(2, was * 0.03);
   return now > was + eps ? '<b class="up">▲</b>' : now < was - eps ? '<b class="down">▼</b>' : '';
-}
-function seals(g: 'legitimacy' | 'reach', label: string): string {
-  const v = s.court![g];
-  return `<button class="inst gauge${flash[g] ? ' flash-' + flash[g] : ''}" data-gauge="${g}" aria-expanded="${openGauge === g}"><span class="label">${label} ${trend(g)}</span><span class="seals" title="${v.toFixed(1)} of 5">${[0, 1, 2, 3, 4].map(i => `<span class="seal${v >= i + 1 ? '' : v >= i + 0.5 ? ' half' : ' gone'}"></span>`).join('')}</span></button>`;
 }
 /** What moved a gauge over the last season, largest first. */
 function breakdown(g: 'legitimacy' | 'reach' | 'tallies'): string {
@@ -570,12 +568,14 @@ let inspectingClerk = -1;
 let weekResult: { clerk: number; text: string } | undefined;
 let shires: number[] = [];
 let browsingShires = false;
+let soulsAtFirst = 0, soilAtFirst = 0;
 function strip(): string {
+  if (!soulsAtFirst) { soulsAtFirst = hist[0]?.souls || soulsNow(); soilAtFirst = hist[0]?.soil || soilNow(); }
   const c = s.court, hs = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length);
   const when = `Y${Math.floor(s.t / 52) + 1} · W${(s.t % 52) + 1} · ${seasonOf(s.t)}`;
   const speeds = `<div class="speeds">${([0, 1, 5, 20] as const).map(v => `<button data-speed="${v}" aria-pressed="${speed === v}" aria-label="${v ? v + ' times' : 'Pause'}">${v ? v + '×' : '❙❙'}</button>`).join('')}${speed === 0 ? '<i class="speed-divider" aria-hidden="true"></i><button data-week aria-label="Advance one week">+1w</button>' : ''}</div>`;
-  const kpi = (label: string, value: string, frac: number, bad: boolean, gauge = ''): string => `<${gauge ? `button data-gauge="${gauge}" aria-expanded="${openGauge === gauge}"` : 'div'} class="kpi${gauge && flash[gauge as 'legitimacy'] ? ' flash-' + flash[gauge as 'legitimacy'] : ''}"><span class="label">${label}${gauge ? ' ' + trend(gauge as 'legitimacy') : ''}</span><span class="val">${value}</span><span class="bar"><i class="${bad ? 'bad' : ''}" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span></${gauge ? 'button' : 'div'}>`;
-  const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><span class="when">${when}${c?.policy.weak ? ' · <span class="bad">Crown weak</span>' : ''}</span>${speeds}</div>${weekResult ? `<button class="week-result" data-clerk="${weekResult.clerk}" aria-label="${esc(weekResult.text)} Open work report">${esc(weekResult.text)} ›</button>` : ''}`;
+  const kpi = (label: string, value: string, frac: number, bad: boolean, gauge = '', tr = gauge): string => `<${gauge ? `button data-gauge="${gauge}" aria-expanded="${openGauge === gauge}"` : 'div'} class="kpi${gauge && flash[gauge as 'legitimacy'] ? ' flash-' + flash[gauge as 'legitimacy'] : ''}"><span class="label">${label}${tr ? ' ' + trend(tr as 'souls') : ''}</span><span class="val">${value}</span><span class="bar"><i class="${bad ? 'bad' : ''}" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span></${gauge ? 'button' : 'div'}>`;
+  const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><span class="when">${when}${over && mode === 'cockpit' ? ` · <span class="bad">${over}</span>` : ''}</span>${speeds}</div>${weekResult ? `<button class="week-result" data-clerk="${weekResult.clerk}" aria-label="${esc(weekResult.text)} Open work report">${esc(weekResult.text)} ›</button>` : ''}`;
   if (!c) return `<header class="strip">${tool}<div class="kpis">${kpi('Souls', String(s.people.filter(p => p.alive).length), 1, false)}${kpi('Houses', String(hs.length), 1, false)}</div></header>`;
   const sore = Object.values(c.grief).filter(g => g >= P.aggrieved).length, need = factionNeed(hs.length);
   const fmt = (n: number): string => Math.round(n).toLocaleString('en-GB'), wmax = writsMax(c), w = c.writs ?? wmax, tal = talliesNow();
@@ -586,10 +586,10 @@ function strip(): string {
     return `<button class="${freeClerk(k) ? 'free' : 'deployed'}" data-clerk="${k.id}" title="${label}" aria-label="${label}">${piece(k)}</button>`;
   }).join('')}</div>`;
   return `<header class="strip">${tool}<div class="kpis">
-    ${kpi('Legitimacy', c.legitimacy.toFixed(1), c.legitimacy / 5, c.legitimacy <= 1.5, 'legitimacy')}
-    ${kpi('Reach', c.reach.toFixed(1), c.reach / 5, c.reach <= 1.5, 'reach')}
+    ${kpi('Souls', String(soulsNow()), soulsNow() / Math.max(1, soulsAtFirst), soulsNow() < soulsAtFirst / 3, '', 'souls')}
+    ${kpi('Soil', soilNow().toFixed(2), soilNow() / Math.max(0.01, soilAtFirst), soilNow() < soilAtFirst * 0.6, '', 'soil')}
 
-    ${kpi('Tallies / Factions', `<span class="${tal > 0 ? '' : 'soft'}">${fmt(tal)}</span> · <span class="${sore >= .8 * need ? 'bad' : ''}">${sore}/${need}</span>`, Math.max(tal / P.tallyLimit, sore / need), tal > P.tallyLimit || sore >= need, 'tallies')}${tray}</div>${openGauge ? breakdown(openGauge) : ''}</header>`;
+    ${kpi('Tallies / Aggrieved', `<span class="${tal > 0 ? '' : 'soft'}">${fmt(tal)}</span> · <span class="${sore >= .8 * need ? 'bad' : ''}">${sore}</span>`, Math.max(tal / P.tallyLimit, sore / Math.max(1, hs.length)), tal > P.tallyLimit || sore >= need, 'tallies')}${tray}</div>${openGauge ? breakdown(openGauge) : ''}</header>`;
 }
 
 /** The realm's dominant lord or body at each place, for borders and the jurisdiction lens. */
@@ -655,9 +655,9 @@ let wetBoard = new Set<number>();
 const charterHints = {
   forest: 'Protect the watershed · local houses gain grievance.',
   liberty: 'Free trade and tax relief · neighboring lords gain grievance.',
-  march: 'Gain reach and quiet feuds · the lord gains ambition.',
+  march: 'Quiet feuds · the lord gains ambition.',
   glebe: 'Win parish support · debt seizures stop here.',
-  pale: 'Close trade and migration · grievance rises and reach falls.'
+  pale: 'Close trade and migration · grievance rises.'
 };
 const kinds = Object.keys(charterHints) as DesignationKind[];
 const kindLabel = (k: DesignationKind): string => k[0]!.toUpperCase()+k.slice(1);
@@ -1000,7 +1000,7 @@ function clerksDeck(): string {
   const can = (Object.keys(LAW_WORDS) as LawKey[]).filter(k => pol.lawSetAt[k] >= 0 && !pol.inscribed[k]);
   const pool = royalClerks(s.court!);
   const effects: Record<RealmSlot, string> = {
-    eyre: `Gain Reach & Legitimacy · adds ${(P.eyreCost/26).toFixed(1)} tallies/week`,
+    eyre: `Find out hidden shares and dealing off the assize · adds ${(P.eyreCost/26).toFixed(1)} tallies/week`,
     inquest: 'Expose hidden dues & false claims · stirs local grief',
     tallage: 'Retire royal tallies · estates gain grievance',
     stay: 'Halt debt seizures & cool factions · chills new credit',
@@ -1106,12 +1106,8 @@ function paint(): void {
 function tickWeek(): void {
   const c = s.court;
   if (c) {
-    const weak = c.policy.weak;
     hear(s, []);
     for (const r of s.log) if (r.k === 'rule' && r.way && /^(Transferred|Dissolved) the /.test(r.way)) feed.push({t:s.t,major:true,text:esc(r.way)+'.'});
-    if (s.log.some(r => r.k === 'withdraw' && (r.q ?? 0) > 0)) feed.push({ t: s.t, text: '<span class="bad">A faction withdrew its confidence: your reach falls.</span>', major: true });
-    if (!weak && c.policy.weak) feed.push({ t: s.t, text: '<span class="bad">The Crown has lost its hold. Your laws go unheeded and the bailiffs send nothing up, until you are trusted and obeyed again.</span>', major: true });
-    if (weak && !c.policy.weak) feed.push({ t: s.t, text: '<span class="good">The Crown has its hold again.</span>', major: true });
   }
   advance(s, true);
   R.read(s);
@@ -1124,7 +1120,8 @@ function tickWeek(): void {
   }
   s.log = [];
   if (s.t - eraFrom >= 520) closeEra();
-  if (c) hist.push({ t: s.t, legitimacy: c.legitimacy, reach: c.reach, tallies: talliesNow() });
+  hist.push({ t: s.t, souls: soulsNow(), soil: soilNow(), tallies: talliesNow() });
+  if (mode === 'cockpit' && soulsNow() === 0 && !over) { over = 'The realm is empty'; speed = 0; feed.push({ t: s.t, text: '<span class="bad">The last of the realm is dead. There is no one left to govern.</span>', major: true }); save(); }
   if (hist.length > 60) hist = hist.slice(-53);
   if (s.t % 13 === 0) save();
   if (c) {
@@ -1440,7 +1437,7 @@ function start(seed: number, side: number, souls: number, years: number): void {
     }
     if (mode === 'regency') { document.body.classList.remove('cockpit-on'); openCourt(s); openWeek(); render(); return; }
     if (mode === 'cockpit') { openCourt(s, 'cockpit'); audience(s); s.log = []; }
-    speed = 0; feed = []; picked = -1; view = 'map'; deck = 'laws'; dockOpen = false; hist = []; eras = []; eraFrom = s.t; openGauge = ''; watched.clear();
+    speed = 0; feed = []; picked = -1; view = 'map'; deck = 'laws'; dockOpen = false; hist = []; soulsAtFirst = 0; eras = []; eraFrom = s.t; openGauge = ''; watched.clear();
     eraStats = { pop: s.people.filter(p => p.alive).length, hunger: 0, withdrawals: 0, shrines: 0, floods: 0, defied: 0 };
     shell(); save();
   };

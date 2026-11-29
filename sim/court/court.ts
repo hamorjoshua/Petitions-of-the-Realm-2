@@ -58,6 +58,8 @@ function relieve(s: State, c: Court, to: Body, need: number): number {
 
 /** Move a gauge, and note why. */
 const gauge = (s: State, c: Court, g: 'legitimacy' | 'reach', d: number, why: string): void => {
+  // The Chancery keeps no such score: what limits it is what its houses will bear and what it can pay.
+  if (c.policy.mode === 'cockpit') return;
   const before = c[g];
   c[g] = clamp(before + d, 0, 5);
   note(s, c, g, c[g] - before, why);
@@ -70,6 +72,11 @@ const note = (s: State, c: Court, g: 'legitimacy' | 'reach' | 'store' | 'tallies
 };
 const storeOf = (c: Court): number => c.store.reduce((x, y) => x + y, 0);
 const grieve = (c: Court, id: number, by: number): void => { if (id >= 0) c.grief[id] = Math.max(0, (c.grief[id] ?? 0) + by); };
+/** The Chancery going back on its word: the lords and priests, who had built on it, hold it against the Crown. */
+const fickle = (s: State, c: Court, onRoll: boolean): void => {
+  if (c.policy.mode !== 'cockpit') return;
+  for (const b of s.bodies) if (b.alive && (b.rank === 'lord' || b.rank === 'priest')) grieve(c, b.id, onRoll ? P.harmLost : P.harmPaid);
+};
 const scopeOf = (s: State, id: number): number => { const t = top(s, s.bodies[id]!); return t.id === id ? -2 : t.id; };
 
 /** The form of a bond, without its parties: what it is about, all the way down, and on what basis. */
@@ -930,7 +937,7 @@ export const STATUTES: { key: LawKey; part: StatutePart; name: string; options: 
   { key: 'advowson', part: 'swords', name: 'Advowson', options: [['church', 'Church elects'], ['lord', 'Lord presents'], ['crown', 'Crown appoints']], none: 'church', effects: {
     church: "The church chooses its new priest without royal or lordly patronage.",
     lord: "The new priest gains ties to the nearest lord and eases that lord’s grievance.",
-    crown: "A royal appointment earns legitimacy but stirs grievance among other priests.",
+    crown: "A royal appointment stirs grievance among other priests.",
   } },
   { key: 'clergy', part: 'swords', name: 'Benefit of clergy', options: [['church', 'Church courts'], ['blood', 'Crown tries blood'], ['all', 'All under Crown']], none: 'all', effects: {
     church: "Cases against priests go to church jurisdiction where available.",
@@ -939,7 +946,7 @@ export const STATUTES: { key: LawKey; part: StatutePart; name: string; options: 
   } },
   { key: 'mortmain', part: 'swords', name: 'Statute of mortmain', options: [['allowed', 'Allowed'], ['licensed', 'Licensed'], ['barred', 'Barred']], none: 'allowed', effects: {
     allowed: "A devout dying house can leave ground to the church in perpetuity.",
-    licensed: "A devout bequest to the church requires at least two Reach.",
+    licensed: "A devout bequest to the church stands only within reach of the Crown's seat, where it can be licensed.",
     barred: "Ground cannot pass into perpetual church ownership through a devout bequest.",
   } },
   { key: 'tithe', part: 'swords', name: 'Tithe & mortuary', options: [['mortuary', 'Tithe & death-due'], ['tithe', 'Tithe only'], ['capped', 'Capped']], none: 'tithe', effects: {
@@ -990,9 +997,9 @@ export function obeys(s: State, b: Body, cell: number): boolean {
   const scruple = speaker?.scruple ?? 1;
   if (scruple >= 0.5) return true;
   const c = s.court;
-  if (!c || c.policy.mode !== 'cockpit' || c.policy.weak) return false;
+  if (!c || c.policy.mode !== 'cockpit' || (c.grief[b.id] ?? 0) >= P.aggrieved) return false;
   const distance = c.seat === undefined ? Infinity : dist(s.side, c.seat, cell);
-  const presence = 0.2 * (c.reach / 5) / (1 + distance / 3);
+  const presence = 0.2 / (1 + distance / 3);
   return scruple + presence + (underWatch(s) ? 0.2 : 0) >= 0.5;
 }
 
@@ -1042,8 +1049,8 @@ export function toCrown(s: State, k: number, q: number, why: string): void {
   c.store[k] = c.store[k]! + q;
   note(s, c, 'store', q, why);
 }
-/** The Chancery's writs this season: three, a fourth with sound legitimacy, a fifth with high; two when the Crown is weak. */
-export const writsMax = (c: Court): number => (c.policy.weak ? 2 : 3 + (c.legitimacy >= 2.5 ? 1 : 0) + (c.legitimacy >= 4.5 ? 1 : 0));
+/** The Chancery's writs each season. */
+export const writsMax = (_c: Court): number => 4;
 const spendWrit = (c: Court): boolean => { const n = c.writs ?? writsMax(c); if (n < 1) return false; c.writs = n - 1; return true; };
 const tally = (s: State, c: Court, q: number, why: string): void => { const was = c.tallies ?? 0; c.tallies = Math.max(0, was + q); note(s, c, 'tallies', c.tallies - was, why); };
 /** The power a writ for a place is addressed to: its lord, parish or body; else the nearest lord; else its foremost house. */
@@ -1079,7 +1086,7 @@ function commissionsWeek(s: State, c: Court): void {
   const tk = KINDS.findIndex(k => k.id === 'timber');
   c.commissions = c.commissions.filter(cm => {
     const B = s.bodies[cm.by];
-    const shirks = !B?.alive || c.policy.weak || (c.reach < 1 && !regionalPost(c, s.side, cm.cell, 'peace')) || (c.grief[cm.by] ?? 0) >= P.aggrieved || c.policy.powers?.[cm.by]?.defiant;
+    const shirks = !B?.alive || (c.grief[cm.by] ?? 0) >= P.aggrieved || c.policy.powers?.[cm.by]?.defiant;
     if (shirks) { gauge(s, c, 'reach', -0.1, 'a commission ignored'); rec(s, 'defy', { a: cm.by, cell: cm.cell, way: 'commission' }); return false; }
     const cost = P.workCost[cm.work]!;
     if (tk >= 0 && B!.store[tk]! >= cost) {
@@ -1192,6 +1199,7 @@ export function setLaw<K extends LawKey>(s: State, key: K, val: Laws[K]): void {
   if (was >= 0 && pol.laws[key] === val) return;
   if (pol.inscribed[key] || (was >= 0 && s.t - was < 52)) {
     c.caprice += pol.inscribed[key] ? 3 : 1; gauge(s, c, 'legitimacy', -(pol.inscribed[key] ? 0.5 : 0.15), pol.inscribed[key] ? 'a law on the roll undone' : 'a law changed within the year');
+    fickle(s, c, !!pol.inscribed[key]);
     rec(s, 'caprice', { a: -1, b: -1, way: `law ${key}` });
   }
   pol.inscribed[key] = false;
@@ -1321,7 +1329,7 @@ function requisition(s: State, c: Court, cell: number, floor: number, deliveries
 
 export function royalClerks(c: Court): Clerk[] {
   const pool = c.clerks ??= [];
-  const count = c.policy.weak ? 2 : c.legitimacy >= 4.5 && c.reach >= 4.5 ? 4 : Math.max(3, pool.length);
+  const count = Math.max(3, pool.length);
   while (pool.length < count) pool.push({ id: pool.length + 1, target: { kind: 'idle' }, transit: 0 });
   return pool.slice(0, count);
 }
@@ -1683,12 +1691,8 @@ function policyWeek(s: State, c: Court): void {
   if (bud.spend > 0 && s.t % 13 === 0 && !pol.weak) {
     const total = storeOf(c), spend = (total * bud.spend) / 100;
     if (spend > 1) {
-      const fr = bud.relief / 100, fe = bud.reach / 100, fl = bud.legitimacy / 100;
-      for (let k = 0; k < NK; k++) c.store[k] = c.store[k]! * (1 - (bud.spend / 100) * (fe + fl));
-      if (fe > 0) gauge(s, c, 'reach', 0.5 * fe * (bud.spend / 5), 'the budget: bailiffs');
-      if (fl > 0) gauge(s, c, 'legitimacy', 0.5 * fl * (bud.spend / 5), 'the budget: parishes');
-      if (fr > 0) {
-        let left = spend * fr;
+      {
+        let left = spend;
         const want: [Body, number, number][] = [];
         for (const b of s.bodies) { if (!b.alive || b.parts.length || !b.members.length || b.rank) continue; const cov = cover(b.store, askAhead(s, b)); for (let n = 0; n < NN; n++) if (NEEDS[n]!.harm >= 0.5 && cov[n]! < P.short) { want.push([b, n, cov[n]!]); break; } }
         want.sort((x, y) => x[2] - y[2] || x[0].id - y[0].id);
@@ -1711,9 +1715,8 @@ function policyWeek(s: State, c: Court): void {
   // Near the Crown's seat, grievance fades fast.
   if (c.seat !== undefined) for (const b of around(idx, s.side, c.seat, 2)) if (c.grief[b.id]) c.grief[b.id] = c.grief[b.id]! * 0.95;
   note(s, c, 'store', storeOf(c) - st1, 'the budget');
-  // The Crown that has lost its hold is not ended; it is ignored, until it is trusted and obeyed again.
-  if (!pol.weak && (c.legitimacy <= 0 || c.reach <= 0)) { pol.weak = true; rec(s, 'withdraw', { q: -1, q2: 0 }); }
-  else if (pol.weak && c.legitimacy > 1 && c.reach > 1) { pol.weak = false; rec(s, 'withdraw', { q: -2, q2: 0 }); }
+  // The Chancery is never set aside wholesale: each house heeds it or does not. (Realms kept from before may carry the mark.)
+  pol.weak = false;
 }
 
 /** The rule that settles a matter below, if there is one answer to it. */
@@ -2224,7 +2227,7 @@ export function hear(s: State, rulings: Ruling[]): void {
   for (const k in c.grief) { const v = c.grief[k]! * P.griefFade; if (v < 0.5 || !s.bodies[Number(k)]!.alive) delete c.grief[k]; else c.grief[k] = v; }
   // Confidence once withdrawn is not withdrawn again for a season: people wait to see what the court does next.
   c.quiet++;
-  if (hearths > 0 && sore >= Math.max(P.factionMin, P.faction * hearths) && c.quiet > 8 && c.reach > 0) {
+  if (c.policy.mode !== 'cockpit' && hearths > 0 && sore >= Math.max(P.factionMin, P.faction * hearths) && c.quiet > 8 && c.reach > 0) {
     // A faction that withdraws its confidence no longer does the Crown's bidding: its reach shrinks.
     gauge(s, c, 'reach', -1, `a faction${factionAt >= 0 ? ' at #' + factionAt : ''}`); c.quiet = 0;
     for (const id of largestFaction) c.grief[id] = c.grief[id]! * 0.5;
@@ -2264,7 +2267,7 @@ export function freeByLaw(s: State): boolean {
 
 
 export const charterNames = { forest: 'Royal Forest', liberty: 'Free Liberty', march: 'March', glebe: 'Glebe', pale: 'Closed Pale' };
-export const charterLimit = (c: Court): number => Math.max(1, Math.min(5, Math.floor(c.legitimacy)));
+export const charterLimit = (_c: Court): number => 5;
 
 export function charterHolder(s: State, kind: DesignationKind, cells: number[]): Body | undefined {
   const rank = kind === 'march' ? 'lord' : kind === 'glebe' ? 'priest' : undefined;
@@ -2321,6 +2324,7 @@ export function revokeDesignation(s: State, id: number): boolean {
   if (d.inscribed || s.t-d.since < 52) {
     c.caprice += d.inscribed ? 3 : 1;
     gauge(s,c,'legitimacy',d.inscribed ? -.5 : -.15,'a royal charter revoked');
+    fickle(s, c, !!d.inscribed);
   }
   c.policy.designations = c.policy.designations!.filter(x => x !== d);
   charterRecord(s,d,'Revoked');

@@ -162,9 +162,11 @@ test('flipping a standing law within the year is caprice; on the roll, worse', a
   assert.equal(c.caprice, 1);
   s.t += 60; setLaw(s, 'liability', 'individual');
   assert.equal(c.caprice, 1, 'changing a law after a year is no caprice');
-  inscribeLaw(s, 'liability'); s.t += 200; const leg = c.legitimacy; setLaw(s, 'liability', 'kin');
+  const lord = s.bodies.find(b => b.alive && b.rank === 'lord')!;
+  inscribeLaw(s, 'liability'); s.t += 200; const sore = c.grief[lord.id] ?? 0; setLaw(s, 'liability', 'kin');
   assert.equal(c.caprice, 4, 'undoing a law on the roll costs three');
-  assert.ok(c.legitimacy < leg);
+  assert.ok((c.grief[lord.id] ?? 0) > sore, 'and the lords hold it against the Crown');
+  assert.equal(c.legitimacy, 5, 'the Chancery keeps no score of it');
 });
 
 test('a stay of debts halts seizures and forfeits until its clerk is recalled', async () => {
@@ -247,16 +249,15 @@ test('posted clerks keep four weekly accounts and start a fresh record on reassi
   assert.equal(clerk.reports?.length, 0);
 });
 
-test('appointing a warden caps Reach immediately and records only the applied gain', async () => {
+test('appointing a warden settles his grievance, and moves no score', async () => {
   const { openCourt, actOn } = await import('../sim/court/court.ts');
-  for (const reach of [4.75, 5]) {
-    const s = found(3), c = openCourt(s, 'cockpit');
-    c.reach = reach;
-    const lord = s.bodies.find(b => b.alive && b.rank === 'lord')!;
-    assert.ok(actOn(s, lord.id, 'warden'));
-    assert.equal(c.reach, 5);
-    assert.equal(c.ledger?.find(e => e.why === 'a warden appointed')?.d ?? 0, 5 - reach);
-  }
+  const s = found(3), c = openCourt(s, 'cockpit');
+  const lord = s.bodies.find(b => b.alive && b.rank === 'lord')!;
+  c.grief[lord.id] = 3;
+  assert.ok(actOn(s, lord.id, 'warden'));
+  assert.equal(c.grief[lord.id], 0);
+  assert.equal(c.reach, 5);
+  assert.ok(!c.ledger?.some(e => e.g === 'reach' || e.g === 'legitimacy'));
 });
 
 test('scruple gates evasion and active enforcement deters marginal households', async () => {
@@ -264,7 +265,6 @@ test('scruple gates evasion and active enforcement deters marginal households', 
   const { head } = await import('../sim/util.ts');
   const s = found(3), c = openCourt(s, 'cockpit');
   const b = s.bodies.find(b => head(s, b))!, h = head(s, b)!;
-  c.reach = 0;
   c.policy.dials.bailiff = 'regular';
   h.scruple = 0.5;
   assert.ok(obeys(s, b, b.home));
@@ -298,14 +298,11 @@ test('royal charters validate geography, capacity, incumbency and revocation', a
   assert.equal(clearingBarred(s,outside,outside),false);
   const restored: State = JSON.parse(JSON.stringify(s));
   assert.deepEqual(designationAt(restored,b),forest);
-  c.legitimacy = 1;
-  const free = dry.find(i => !designationAt(s,i) && neighbors(s.side,i).some(j => !wet.has(j) && !designationAt(s,j)))!;
-  assert.equal(seal([free,neighbors(s.side,free).find(j => !wet.has(j) && !designationAt(s,j))!]),null);
   assert.ok(inscribeDesignation(s,forest.id));
   s.t += 53;
   assert.ok(revokeDesignation(s,forest.id));
   assert.equal(c.caprice,3);
-  assert.equal(c.legitimacy,.5);
+  assert.ok(s.bodies.some(x => x.alive && x.rank === 'lord' && (c.grief[x.id] ?? 0) > 0), 'the lords hold a revoked charter against the Crown');
   assert.equal(designationAt(s,b),null);
 });
 
