@@ -41,8 +41,9 @@ export function decay(s: State): void {
       }
       const years = P.age0 * exp((age - P.ageFrom) / P.ageRate) + P.infant * exp((-age * 52) / P.infantSpan);
       p.fed = met;
-      // The body mends only as far as it is fed: the hungry carry their wear with them.
-      p.wear = Math.max(0, p.wear + P.hurt * lackHarm + years - P.heal * Math.max(0, 1 - lackHarm) * p.wear);
+      // Unmet needs slow recovery from accumulated wear.
+      const recovery = Math.max(0, 1 - lackHarm);
+      p.wear = Math.max(0, p.wear + P.hurt * lackHarm + years - P.heal * recovery * p.wear);
       if (p.wear <= p.sound) continue;
       p.alive = false;
       const struck = s.t - p.blowAt <= 3;

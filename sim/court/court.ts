@@ -2197,31 +2197,30 @@ export function hear(s: State, rulings: Ruling[]): void {
   const aggrieved: Body[] = [];
   for (const b of s.bodies) if (b.alive && !b.parts.length && b.members.length) { hearths++; if ((c.grief[b.id] ?? 0) >= P.aggrieved && !(c.policy.mode === 'cockpit' && (guarded(s, b) || nearSeat(s, c, b.home)))) aggrieved.push(b); }
   const kinMap = kinOf(s), seenF = new Set<number>();
-  let sore = 0, factionAt = -1, faction: number[] = [];
+  let largestFaction: number[] = [], factionAt = -1;
   for (const start of aggrieved) {
     if (seenF.has(start.id)) continue;
-    let size = 0;
-    const stack = [start], group: number[] = [];
+    const faction: number[] = [];
+    const stack = [start];
     seenF.add(start.id);
     while (stack.length) {
       const x = stack.pop()!;
-      size++; group.push(x.id);
+      faction.push(x.id);
       for (const y of aggrieved) {
         if (seenF.has(y.id)) continue;
         if (kinMap.get(x.id)?.has(y.id) || dist(s.side, x.home, y.home) <= 1 || (x.of >= 0 && top(s, x).id === top(s, y).id)) { seenF.add(y.id); stack.push(y); }
       }
     }
-    if (size > sore) { factionAt = start.home; faction = group; }
-    sore = Math.max(sore, size);
+    if (faction.length > largestFaction.length) { largestFaction = faction; factionAt = start.home; }
   }
+  const sore = largestFaction.length;
   for (const k in c.grief) { const v = c.grief[k]! * P.griefFade; if (v < 0.5 || !s.bodies[Number(k)]!.alive) delete c.grief[k]; else c.grief[k] = v; }
   // Confidence once withdrawn is not withdrawn again for a season: people wait to see what the court does next.
   c.quiet++;
   if (hearths > 0 && sore >= Math.max(P.factionMin, P.faction * hearths) && c.quiet > 8 && c.reach > 0) {
     // A faction that withdraws its confidence no longer does the Crown's bidding: its reach shrinks.
     gauge(s, c, 'reach', -1, `a faction${factionAt >= 0 ? ' at #' + factionAt : ''}`); c.quiet = 0;
-    // Having withdrawn, the faction itself is eased; nobody else is.
-    for (const id of faction) if (c.grief[id]) c.grief[id] = c.grief[id]! * 0.5;
+    for (const id of largestFaction) c.grief[id] = c.grief[id]! * 0.5;
     rec(s, 'withdraw', { q: sore, q2: hearths });
   } else if (c.quiet % 13 === 0) {
     // A quiet season restores legitimacy if the court has kept to its word; reach comes back where the bailiffs collect.
