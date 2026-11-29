@@ -33,6 +33,7 @@ export function openCourt(s: State, mode: Mode = 'regency'): Court {
   }
   const policy: Policy = {
     ...freshLaws(),
+    statuteYear: Math.floor(s.t / 52), statuteHits: {}, statuteHitsPrev: {},
     designations: [], dials: freshDials(),
     mode, weak: false,
   };
@@ -836,33 +837,144 @@ function carry(s: State, c: Court, p: Petition, cut: string): boolean {
 }
 
 /** The standing statutes: their sections, names, options, and the option that leaves the realm as it would be without one. */
-export const STATUTES: { key: LawKey; part: 'A' | 'B' | 'C'; name: string; options: [string, string][]; none: string; hint: string }[] = [
-  { key: 'forest', part: 'A', name: 'Assize of the forest', options: [['free', 'Free'], ['stinted', 'Stinted'], ['kings', 'King’s forest']], none: 'free', hint: 'Timber and fields, against floods below.' },
-  { key: 'movement', part: 'A', name: 'Movement & ties', options: [['free', 'Free'], ['customary', 'Customary'], ['bound', 'Bound']], none: 'customary', hint: 'Tenants leave at once, after a season’s notice, or not at all; bound tenants in want hold it against you.' },
-  { key: 'sublet', part: 'A', name: 'Subletting (Quia Emptores)', options: [['allowed', 'Allowed'], ['barred', 'Barred']], none: 'allowed', hint: 'Whether ground held on a letting may be let on again.' },
-  { key: 'enclosure', part: 'A', name: 'Enclosure & waste', options: [['protect', 'Protect commons'], ['idle', 'Idle claimable'], ['enclose', 'Lords may enclose']], none: 'idle', hint: 'Open ground stays open; is taken by use; or lords take idle holdings.' },
-  { key: 'prescription', part: 'A', name: 'Prescription', options: [['forever', 'Forever'], ['ten', '10-year bar'], ['three', '3-year bar']], none: 'forever', hint: 'How long a claim by blood to lost ground may be brought.' },
-  { key: 'wardship', part: 'A', name: 'Wardship', options: [['kin', 'Kin'], ['lord', 'Lord'], ['crown', 'Crown']], none: 'kin', hint: 'Who takes the profits of a house of children: kin, the lord, or the King, toward his tallies.' },
-  { key: 'dower', part: 'A', name: 'Widow’s third', options: [['all', 'Keeps all'], ['third', 'Third'], ['reverts', 'Reverts']], none: 'all', hint: 'A widow keeps all, keeps a third and kin take the rest, or her ground goes to the lord.' },
-  { key: 'inherit', part: 'A', name: 'Inheritance', options: [['kin', 'Kin first'], ['creditors', 'Creditors first'], ['escheat', 'Escheat']], none: 'kin', hint: 'A dying house’s goods go to kin; to its creditors first; or, with no kin, to the lord.' },
-  { key: 'marriage', part: 'B', name: 'Marriage (merchet)', options: [['free', 'Free'], ['local', 'Local'], ['leave', 'Lord’s leave'], ['barred', 'Barred']], none: 'free', hint: 'Marriage far afield, only near, for a fine to the lord, or never across lordships.' },
-  { key: 'pledges', part: 'B', name: 'Usury: land pledges', options: [['allowed', 'Allowed'], ['banned', 'Banned']], none: 'allowed', hint: 'Debts secured on ground.' },
-  { key: 'spoken', part: 'B', name: 'Usury: spoken debts', options: [['allowed', 'Allowed'], ['banned', 'Banned']], none: 'allowed', hint: 'Credit agreed with no witness by.' },
-  { key: 'deferred', part: 'B', name: 'Usury: deferred credit', options: [['allowed', 'Allowed'], ['banned', 'Banned']], none: 'allowed', hint: 'Goods now for goods later.' },
-  { key: 'hoarding', part: 'B', name: 'Forestalling & hoarding', options: [['allowed', 'Allowed'], ['fined', 'Fined'], ['seizable', 'Seizable']], none: 'allowed', hint: 'In dearth, those holding half a year of food are left alone, fined, or made to share with the hungry near them.' },
-  { key: 'sumptuary', part: 'B', name: 'Sumptuary law', options: [['open', 'Open'], ['restricted', 'Lords & clergy']], none: 'open', hint: 'Cloth, salt and ale for all, or only lords and clergy; common days go to grain and timber.' },
-  { key: 'leagues', part: 'B', name: 'Sworn leagues', options: [['free', 'Free'], ['chartered', 'Chartered'], ['forbidden', 'Forbidden']], none: 'free', hint: 'Houses band together freely, only if none is aggrieved, or not at all.' },
-  { key: 'liability', part: 'B', name: 'Liability (frankpledge)', options: [['individual', 'Individual'], ['kin', 'Kin'], ['body', 'Whole body']], none: 'individual', hint: 'Who answers a debt the Crown enforces; shared liability polices itself (a little reach each season).' },
-  { key: 'outlawry', part: 'B', name: 'Outlawry', options: [['crown', 'Crown law'], ['hue', 'Hue & cry'], ['outlawry', 'Outlawry']], none: 'crown', hint: 'An unpaid wrong waits for the Crown; neighbours distrain the wrongdoer; or he is cast out of all dealing.' },
-  { key: 'advowson', part: 'C', name: 'Advowson', options: [['church', 'Church elects'], ['lord', 'Lord presents'], ['crown', 'Crown appoints']], none: 'church', hint: 'Who chooses a new priest, and whom he then owes.' },
-  { key: 'clergy', part: 'C', name: 'Benefit of clergy', options: [['church', 'Church courts'], ['blood', 'Crown tries blood'], ['all', 'All under Crown']], none: 'all', hint: 'Whether matters against the clergy go to the church, only blood to the Crown, or all to the Crown.' },
-  { key: 'mortmain', part: 'C', name: 'Statute of mortmain', options: [['allowed', 'Allowed'], ['licensed', 'Licensed'], ['barred', 'Barred']], none: 'allowed', hint: 'Whether a dying devout house may leave its ground to the church for ever.' },
-  { key: 'tithe', part: 'C', name: 'Tithe & mortuary', options: [['mortuary', 'Tithe & death-due'], ['tithe', 'Tithe only'], ['capped', 'Capped']], none: 'tithe', hint: 'The church takes a tenth and a death-due, a tenth only, or half a tenth.' },
-  { key: 'shrines', part: 'C', name: 'Pilgrimage & folk shrines', options: [['open', 'Open'], ['sanctioned', 'Sanctioned only'], ['suppressed', 'Suppressed']], none: 'open', hint: 'Offerings go to any shrine, only sanctioned ones, or none, and no new shrines rise.' },
-  { key: 'swords', part: 'C', name: 'The two swords', options: [['immunity', 'Immunity'], ['concordat', 'Concordat'], ['supremacy', 'Supremacy']], none: 'immunity', hint: 'How holy matters (sanctuary, mortmain disputes, shrines, stained priests, heresy) are settled.' },
+export type StatutePart = 'land' | 'kin' | 'trade' | 'order' | 'swords';
+export const STATUTE_PARTS: Record<StatutePart, { title: string; summary: string }> = {
+  land: { title: 'Land & Harvest', summary: 'Clearing, commons, tenure, and ancestral claims' },
+  kin: { title: 'House & Kin', summary: 'Movement, marriage, wardship, dower, and inheritance' },
+  trade: { title: 'Trade & Credit', summary: 'Usury bans, hoarding, and sumptuary restrictions' },
+  order: { title: 'Peace & Order', summary: 'Sworn leagues, collective surety, and outlawry' },
+  swords: { title: 'The Two Swords', summary: 'Clergy, mortmain, tithes, shrines, and spiritual jurisdiction' },
+};
+export const STATUTES: { key: LawKey; part: StatutePart; name: string; options: [string, string][]; none: string; effects: Record<string,string> }[] = [
+  { key: 'forest', part: 'land', name: 'Assize of the forest', options: [['free', 'Free'], ['stinted', 'Stinted'], ['kings', 'King’s forest']], none: 'free', effects: {
+    free: "Houses may clear woodland freely, increasing timber supply and downstream flood risk.",
+    stinted: "Houses stop clearing cells past the stint, preserving cover downstream.",
+    kings: "Houses may clear only their home ground, protecting watersheds and narrowing the timber supply.",
+  } },
+  { key: 'movement', part: 'kin', name: 'Movement & ties', options: [['free', 'Free'], ['customary', 'Customary'], ['bound', 'Bound']], none: 'customary', effects: {
+    free: "Tenants can leave a poor holding without giving notice.",
+    customary: "Tenants give a season’s notice before leaving a manor.",
+    bound: "Bound tenants stay on their lord’s land even when another holding offers a better living.",
+  } },
+  { key: 'sublet', part: 'land', name: 'Subletting (Quia Emptores)', options: [['allowed', 'Allowed'], ['barred', 'Barred']], none: 'allowed', effects: {
+    allowed: "A tenant can let idle ground to another house and earn a return.",
+    barred: "Tenants must leave idle lettings unused or work them themselves.",
+  } },
+  { key: 'enclosure', part: 'land', name: 'Enclosure & waste', options: [['protect', 'Protect commons'], ['idle', 'Idle claimable'], ['enclose', 'Lords may enclose']], none: 'idle', effects: {
+    protect: "Use of commons away from home cannot establish a new holding.",
+    idle: "Working open ground builds a claim to it over time.",
+    enclose: "A lord working an idle holding can take it from its holder.",
+  } },
+  { key: 'prescription', part: 'land', name: 'Prescription', options: [['forever', 'Forever'], ['ten', '10-year bar'], ['three', '3-year bar']], none: 'forever', effects: {
+    forever: "Blood claims to lost ground have no statutory time limit.",
+    ten: "A blood claim to church land expires after ten years.",
+    three: "A blood claim to church land expires after three years.",
+  } },
+  { key: 'wardship', part: 'kin', name: 'Wardship', options: [['kin', 'Kin'], ['lord', 'Lord'], ['crown', 'Crown']], none: 'kin', effects: {
+    kin: "A house of children keeps its stores under kin wardship.",
+    lord: "Each season the nearest lord takes a quarter of a child household’s movable stores.",
+    crown: "Each season the Crown takes a fifth of a child household’s movable stores.",
+  } },
+  { key: 'dower', part: 'kin', name: 'Widow’s third', options: [['all', 'Keeps all'], ['third', 'Third'], ['reverts', 'Reverts']], none: 'all', effects: {
+    all: "A surviving spouse keeps the household’s goods and holdings.",
+    third: "The surviving spouse keeps a third of movable goods when there is an heir to receive the rest.",
+    reverts: "A surviving spouse loses ordinary holdings to the local lord or heir.",
+  } },
+  { key: 'inherit', part: 'kin', name: 'Inheritance', options: [['kin', 'Kin first'], ['creditors', 'Creditors first'], ['escheat', 'Escheat']], none: 'kin', effects: {
+    kin: "Kin receive the estate before outstanding goods debts are paid.",
+    creditors: "Creditors take goods owed from the estate before kin inherit the remainder.",
+    escheat: "Without kin, the estate passes to a nearby lord.",
+  } },
+  { key: 'marriage', part: 'kin', name: 'Marriage (merchet)', options: [['free', 'Free'], ['local', 'Local'], ['leave', 'Lord’s leave'], ['barred', 'Barred']], none: 'free', effects: {
+    free: "Households can marry across lordships without a royal distance limit or fine.",
+    local: "Couples outside local reach can lose the chance to marry.",
+    leave: "The bride’s household pays its lord a twentieth of its stores when it marries with leave.",
+    barred: "Cross-lordship matches can be blocked, narrowing the choice of spouses.",
+  } },
+  { key: 'pledges', part: 'trade', name: 'Usury: land pledges', options: [['allowed', 'Allowed'], ['banned', 'Banned']], none: 'allowed', effects: {
+    allowed: "A house can pledge land to secure credit and risks losing it on default.",
+    banned: "A house seeking lawful credit cannot offer its land as security.",
+  } },
+  { key: 'spoken', part: 'trade', name: 'Usury: spoken debts', options: [['allowed', 'Allowed'], ['banned', 'Banned']], none: 'allowed', effects: {
+    allowed: "An unwitnessed promise can obtain credit, but a debtor may later deny it.",
+    banned: "Lawful credit needs a witness, narrowing the choice of lenders.",
+  } },
+  { key: 'deferred', part: 'trade', name: 'Usury: deferred credit', options: [['allowed', 'Allowed'], ['banned', 'Banned']], none: 'allowed', effects: {
+    allowed: "Households can receive goods now against a promise of goods later.",
+    banned: "Lawful deals cannot promise future goods, limiting credit during shortages.",
+  } },
+  { key: 'hoarding', part: 'trade', name: 'Forestalling & hoarding', options: [['allowed', 'Allowed'], ['fined', 'Fined'], ['seizable', 'Seizable']], none: 'allowed', effects: {
+    allowed: "Houses can keep their food reserves during a widespread shortage.",
+    fined: "In dearth, a house with half a year of food forfeits a fifth of its grain to the Crown.",
+    seizable: "In dearth, a fifth of a well-stocked house’s grain goes to hungry neighbors.",
+  } },
+  { key: 'sumptuary', part: 'trade', name: 'Sumptuary law', options: [['open', 'Open'], ['restricted', 'Lords & clergy']], none: 'open', effects: {
+    open: "Common houses can produce luxury goods for use or exchange.",
+    restricted: "Luxury work is reserved for ranked houses, reducing the trades open to commoners.",
+  } },
+  { key: 'leagues', part: 'order', name: 'Sworn leagues', options: [['free', 'Free'], ['chartered', 'Chartered'], ['forbidden', 'Forbidden']], none: 'free', effects: {
+    free: "Houses can band together even when they have grievances against the Crown.",
+    chartered: "A grievance against the Crown can prevent a group from forming a league.",
+    forbidden: "A royal ban can stop households from banding together for mutual support.",
+  } },
+  { key: 'liability', part: 'order', name: 'Liability (frankpledge)', options: [['individual', 'Individual'], ['kin', 'Kin'], ['body', 'Whole body']], none: 'individual', effects: {
+    individual: "The debtor alone answers when the Crown enforces a debt.",
+    kin: "Kin can stand surety for an enforced debt, spreading the cost beyond the debtor.",
+    body: "A debtor’s body can be made to answer, putting common stores at risk.",
+  } },
+  { key: 'outlawry', part: 'order', name: 'Outlawry', options: [['crown', 'Crown law'], ['hue', 'Hue & cry'], ['outlawry', 'Outlawry']], none: 'crown', effects: {
+    crown: "An unpaid wrong awaits judgment by the Crown.",
+    hue: "After a season, the hue and cry takes available goods from the wrongdoer to compensate the victim.",
+    outlawry: "After a season, an unpaid wrong turns nearby houses against the wrongdoer and ends the claim.",
+  } },
+  { key: 'advowson', part: 'swords', name: 'Advowson', options: [['church', 'Church elects'], ['lord', 'Lord presents'], ['crown', 'Crown appoints']], none: 'church', effects: {
+    church: "The church chooses its new priest without royal or lordly patronage.",
+    lord: "The new priest gains ties to the nearest lord and eases that lord’s grievance.",
+    crown: "A royal appointment earns legitimacy but stirs grievance among other priests.",
+  } },
+  { key: 'clergy', part: 'swords', name: 'Benefit of clergy', options: [['church', 'Church courts'], ['blood', 'Crown tries blood'], ['all', 'All under Crown']], none: 'all', effects: {
+    church: "Cases against priests go to church jurisdiction where available.",
+    blood: "The Crown hears blood claims against priests and leaves other cases to the church.",
+    all: "Priests face ordinary royal jurisdiction even in matters outside blood claims.",
+  } },
+  { key: 'mortmain', part: 'swords', name: 'Statute of mortmain', options: [['allowed', 'Allowed'], ['licensed', 'Licensed'], ['barred', 'Barred']], none: 'allowed', effects: {
+    allowed: "A devout dying house can leave ground to the church in perpetuity.",
+    licensed: "A devout bequest to the church requires at least two Reach.",
+    barred: "Ground cannot pass into perpetual church ownership through a devout bequest.",
+  } },
+  { key: 'tithe', part: 'swords', name: 'Tithe & mortuary', options: [['mortuary', 'Tithe & death-due'], ['tithe', 'Tithe only'], ['capped', 'Capped']], none: 'tithe', effects: {
+    mortuary: "The parish receives its yield share and a tenth of movable stores when a household head dies.",
+    tithe: "The parish receives its yield share without a death-due.",
+    capped: "The parish yield share is halved before the Assize ceiling applies, leaving more with producers.",
+  } },
+  { key: 'shrines', part: 'swords', name: 'Pilgrimage & folk shrines', options: [['open', 'Open'], ['sanctioned', 'Sanctioned only'], ['suppressed', 'Suppressed']], none: 'open', effects: {
+    open: "Any local shrine can receive offerings, including shrines outside church sanction.",
+    sanctioned: "Only sanctioned shrines may receive offerings, concentrating gifts at recognized sites.",
+    suppressed: "New shrines and offerings are suppressed, cutting off gifts to shrine keepers.",
+  } },
+  { key: 'swords', part: 'swords', name: 'The two swords', options: [['immunity', 'Immunity'], ['concordat', 'Concordat'], ['supremacy', 'Supremacy']], none: 'immunity', effects: {
+    immunity: "Holy claims favor church protection, including sanctuary for fugitives.",
+    concordat: "Holy disputes favor compromise through penance, inquiry or abjuration.",
+    supremacy: "The Crown can override sanctuary, suppress shrines and depose stained priests.",
+  } },
 ];
 export const LAWS: LawKey[] = STATUTES.map(x => x.key);
 /** The statute in force: the chosen option in the Chancery once laid down, otherwise the realm's way without one. */
+export function rollStatuteYear(s: State): void {
+  const p = s.court?.policy, year = Math.floor(s.t / 52);
+  if (!p || p.statuteYear === year) return;
+  p.statuteHitsPrev = p.statuteYear === year - 1 ? p.statuteHits ?? {} : {};
+  p.statuteHits = {};
+  p.statuteYear = year;
+}
+
+export function hitStatute(s: State, key: LawKey, n = 1): void {
+  const p = s.court?.policy;
+  if (!p || p.weak) return;
+  rollStatuteYear(s);
+  p.statuteHits[key] = (p.statuteHits[key] ?? 0) + n;
+}
+
 export function statute(s: State, key: LawKey): string {
   const pol = s.court?.policy, row = STATUTES.find(x => x.key === key);
   if (!pol || pol.mode !== 'cockpit' || pol.weak || (pol.lawSetAt[key] ?? -1) < 0) return row?.none ?? '';
@@ -891,7 +1003,10 @@ export function workBarred(s: State, b: Body, cell: number, recipe: typeof Rc[nu
     return cover(b.store, askAhead(s,b))[BY_HARM[0]!]! >= P.short;
   const luxury = local?.kind !== 'liberty' && !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted';
   const forest = recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home);
-  return (luxury || forest) && obeys(s, b, cell);
+  if (!(luxury || forest) || !obeys(s,b,cell)) return false;
+  if (luxury) hitStatute(s,'sumptuary');
+  if (forest && !s.cells[cell]!.works?.reserve) hitStatute(s,'forest');
+  return true;
 }
 /** The realm's measure: what a debt of one is reckoned at when paid. */
 export const measureOf = (s: State): number => { const m = s.court?.policy.mode === 'cockpit' ? s.court.policy.dials.measure : undefined; return m === 'lords' ? 1.1 : m === 'small' ? 0.9 : 1; };
@@ -980,10 +1095,11 @@ function statutesSeason(s: State, c: Court): void {
     for (const b of hs) {
       if (designationAt(s,b.home)?.kind === 'liberty' || weeksOf(b) < 26) continue;
       const q = b.store[gk]! * 0.2;
-      if (hoard === 'fined') { b.store[gk] = b.store[gk]! - q; c.store[gk] = c.store[gk]! + q; grieve(c, b.id, P.harmPaid); rec(s, 'judge', { a: b.id, way: 'fined for forestalling' }); }
+      if (hoard === 'fined') { hitStatute(s,'hoarding'); b.store[gk] = b.store[gk]! - q; c.store[gk] = c.store[gk]! + q; grieve(c, b.id, P.harmPaid); rec(s, 'judge', { a: b.id, way: 'fined for forestalling' }); }
       else {
         const hungry = around(idx, s.side, b.home, P.reach).filter(x => x !== b && weeksOf(x) < P.short);
         if (!hungry.length) continue;
+        hitStatute(s,'hoarding');
         b.store[gk] = b.store[gk]! - q; for (const x of hungry) x.store[gk] = x.store[gk]! + q / hungry.length;
         grieve(c, b.id, P.harmPaid * 1.5); rec(s, 'judge', { a: b.id, way: 'hoard seized in dearth' });
       }
@@ -995,6 +1111,7 @@ function statutesSeason(s: State, c: Court): void {
     if (living(s, b).some(p => (s.t - p.born) / 52 >= P.wedShe)) continue;
     const L = lordNear(s, b.home), take = ward === 'lord' ? 0.25 : 0.2;
     if (ward === 'lord' && !L) continue;
+    hitStatute(s,'wardship');
     for (let k = 0; k < NK; k++) if (!Kn[k]!.fixed) { const q = b.store[k]! * take; b.store[k] = b.store[k]! - q; if (ward === 'lord') L!.store[k] = L!.store[k]! + q; else c.store[k] = c.store[k]! + q; }
     rec(s, 'judge', { a: b.id, b: ward === 'lord' ? L!.id : -1, way: `wardship ${ward}` });
   }
@@ -1004,6 +1121,7 @@ function statutesSeason(s: State, c: Court): void {
     if (bd.about !== 'act' || bd.basis !== 'wrong' || bd.q <= 0.05 || s.t - bd.since < 13) continue;
     const W = s.bodies[bd.a], V = s.bodies[bd.b];
     if (!W?.alive || !V?.alive) continue;
+    hitStatute(s,'outlawry');
     if (out === 'hue') { const k = bd.kind >= 0 ? bd.kind : gk, pay = Math.min(bd.q, W.store[k] ?? 0); W.store[k] = W.store[k]! - pay; V.store[k] = V.store[k]! + pay; bd.q -= pay; gauge(s, c, 'reach', 0.01, 'the hue and cry'); }
     else { for (const x of around(idx, s.side, W.home, P.dealReach)) if (x !== W) { setTie(s, x.id, W.id, -0.8); } bd.q = 0; rec(s, 'judge', { a: W.id, way: 'outlawed' }); }
   }
@@ -1020,15 +1138,16 @@ function successions(s: State, c: Court): void {
     const dead = s.people[was]!;
     if (tithe === 'mortuary') {
       const pr = s.bonds.find(x => x.about === 'yield' && x.way === 'tithe' && x.a === b.id), P0 = pr ? s.bodies[pr.b] : undefined;
+      if (P0?.alive) hitStatute(s,'tithe');
       if (P0?.alive) for (let k = 0; k < NK; k++) if (!Kn[k]!.fixed) { const q = b.store[k]! * 0.1; b.store[k] = b.store[k]! - q; P0.store[k] = P0.store[k]! + q; }
     }
-    if (dower !== 'all' && dead.spouse === h.id) {
+    if (dower !== 'all' && dead.spouse === h.id) { hitStatute(s,'dower');
       const heirB = [...(kin.get(b.id) ?? [])].map(id => s.bodies[id]!).find(x => x.alive && !x.parts.length && x.id !== b.id) ?? lordNear(s, b.home);
       if (heirB && dower === 'third') for (let k = 0; k < NK; k++) if (!Kn[k]!.fixed) { const q = (b.store[k]! * 2) / 3; b.store[k] = b.store[k]! - q; heirB.store[k] = heirB.store[k]! + q; }
       if (dower === 'reverts') { const L = lordNear(s, b.home) ?? heirB; if (L) for (const bd of s.bonds) if (bd.about === 'land' && bd.a === b.id && bd.basis !== 'vow') { bd.a = L.id; bd.basis = 'word'; } }
       grieve(c, b.id, dower === 'reverts' ? P.harmPaid * 2 : P.harmPaid);
     }
-    if (b.rank === 'priest' && adv !== 'church') {
+    if (b.rank === 'priest' && adv !== 'church') { hitStatute(s,'advowson');
       if (adv === 'lord') { const L = lordNear(s, b.home); if (L) { warm(s, b.id, L.id, 0.5); c.grief[L.id] = Math.max(0, (c.grief[L.id] ?? 0) - P.harmPaid); } }
       else { c.grief[b.id] = 0; gauge(s, c, 'legitimacy', 0.05, 'a priest of the Crown’s choosing'); for (const x of s.bodies) if (x.alive && x.rank === 'priest' && x !== b) grieve(c, x.id, P.harmPaid / 2); }
     }
@@ -1115,6 +1234,10 @@ export function lawOf(s: State, p: Petition): LawKey | null {
   return null;
 }
 /** What the standing laws would cut on a matter: the first of their preferred answers the matter allows. */
+function clergyJurisdiction(s: State, p: Petition): boolean {
+  const cl = statute(s,'clergy');
+  return s.bodies[p.against]?.rank === 'priest' && (cl === 'church' || (cl === 'blood' && p.side !== 'harmed'));
+}
 export function lawCut(s: State, p: Petition): string | null {
   const c = s.court, pol = c?.policy, key = lawOf(s, p);
   if (!c || !pol || p.reason !== 'none') return null;
@@ -1124,8 +1247,8 @@ export function lawCut(s: State, p: Petition): string | null {
   // Whatever no law reaches: the local lord or body, or, where there is none, things are left as they stand.
   const below = (): string | null => remits[0] ?? first('uphold', 'confirm', 'enforce', 'refuse', 'dismiss');
   // Benefit of clergy: matters against the clergy go to their own courts, or only blood comes to the Crown.
-  const ag = p.against >= 0 ? s.bodies[p.against] : undefined, cl = statute(s, 'clergy');
-  if (ag?.rank === 'priest' && (cl === 'church' || (cl === 'blood' && p.side !== 'harmed'))) return can.find(x => x === `remit:${ag.id}`) ?? first('dismiss', 'uphold', 'confirm');
+  const ag = s.bodies[p.against];
+  if (clergyJurisdiction(s,p)) return can.find(x => x === `remit:${ag!.id}`) ?? first('dismiss', 'uphold', 'confirm');
   if (!key || pol.lawSetAt[key] < 0) return below();
   const v = L[key] as string;
   if (key === 'liability') {
@@ -1150,6 +1273,8 @@ function byLaw(s: State, c: Court, p: Petition): boolean {
   teach(s, hearthIndex(s), p.by, p.side, FAVOUR[p.side]?.[cut.split(':')[0]!] ?? 0.5, P.pleaOwn);
   const byLawItself = key && pol(c).lawSetAt[key] >= 0;
   if (byLawItself) c.policy.lawHits[key]++;
+  if (clergyJurisdiction(s,p)) hitStatute(s,'clergy');
+  else if (byLawItself) hitStatute(s,key);
   rec(s, 'rule', { a: p.by, b: p.against, kind2: 1, q2: byLawItself ? -3 : -6, way: p.shape });
   return true;
 }
@@ -1476,6 +1601,7 @@ export function interventionAt(s: State, cell: number): string {
 
 /** The Cockpit's week: clerks take up their posts, the relief floor, the bailiffs' posture, patronage, and whether the Crown has lost or regained its hold. */
 function policyWeek(s: State, c: Court): void {
+  if (s.t % 52 === 0) rollStatuteYear(s);
   const pol = c.policy;
   if (pol.mode === 'regency') return;
   clerksWeek(s, c);
@@ -1807,7 +1933,13 @@ export function audience(s: State): Petition[] {
   for (const bd of s.bonds) {
     if (bd.about !== 'land' || bd.basis !== 'vow' || s.t - bd.since > 52 || !s.bodies[bd.a]?.alive) continue;
     const bar = statute(s, 'prescription') === 'three' ? 156 : statute(s, 'prescription') === 'ten' ? 520 : Infinity;
-    const K = s.bodies.find(x => x.alive && !x.parts.length && x.id !== bd.a && grown(s, x).some(m => m.lore[`claim:${bd.cell}`] !== undefined && s.t - m.lore[`claim:${bd.cell}`]! <= bar));
+    const K = s.bodies.find(x => x.alive && !x.parts.length && x.id !== bd.a && grown(s,x).some(m => {
+      const claim = m.lore[`claim:${bd.cell}`];
+      if (claim === undefined) return false;
+      if (s.t - claim <= bar) return true;
+      hitStatute(s,'prescription');
+      return false;
+    }));
     if (K) add(K.id, bd.a, bd, 'mortmain', lack.get(K.id) ?? -1, bd.rec, '', `mm${bd.id}`);
   }
   for (const T of s.bodies) {

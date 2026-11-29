@@ -2,7 +2,7 @@
 // Last week's choices are carried out against what is there now.
 
 import { AIDERS, Kn, NS, P, Rc, St } from '../tables.ts';
-import { workBarred, obeys, measureOf, statute, titheSkim, toCrown } from '../court/court.ts';
+import { hitStatute, workBarred, obeys, measureOf, statute, titheSkim, toCrown } from '../court/court.ts';
 import { around, dist, head, near, sheltered, hearthIndex, holdsByCell, kinOf, payRent, rec, struggle, tenancies, tie } from '../util.ts';
 import { bear } from './grow.ts';
 import type { Body, Bond, State, Work } from '../types.ts';
@@ -91,6 +91,7 @@ export function make(s: State): void {
       const lv = bd.way === 'crown' ? s.court?.policy.levy : undefined, skim = bd.way === 'tithe' ? titheSkim(s) : 0;
       // A capped tithe is half a tenth; and the realm's measure weighs on every share paid.
       const part = (bd.way === 'tithe' && statute(s, 'tithe') === 'capped' ? 0.5 : 1) * measureOf(s);
+      if (bd.way === 'tithe' && statute(s,'tithe') === 'capped' && r.out.length) hitStatute(s,'tithe');
       for (const [k, q] of r.out) {
         const share = (lv?.[k] ?? bd.share) * part;
         const ceiling = bd.way === 'tithe' && s.court?.policy.mode === 'cockpit' ? s.court.policy.dials.titheCeiling ?? .1 : Infinity;

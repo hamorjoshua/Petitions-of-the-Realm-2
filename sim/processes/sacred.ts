@@ -6,7 +6,7 @@ import { designationAt } from '../regions.ts';
 import { BY_HARM, Kn, NK, P } from '../tables.ts';
 import { askAhead, cover } from '../value.ts';
 import { around, dist, grown, head, hearthIndex, rec } from '../util.ts';
-import { obeys, statute } from '../court/court.ts';
+import { hitStatute, obeys, statute } from '../court/court.ts';
 import type { State } from '../types.ts';
 
 export function sacred(s: State): void {
@@ -32,7 +32,7 @@ export function sacred(s: State): void {
     const heads = hs.map(b => head(s, b)).filter(h => h !== undefined);
     if (!heads.length || heads.reduce((x, h) => x + h!.credulous, 0) / heads.length < 0.55) continue;
     const keeper = hs.sort((x, y) => y.store.reduce((a, q) => a + q, 0) - x.store.reduce((a, q) => a + q, 0))[0]!;
-    if (statute(s, 'shrines') === 'suppressed' && obeys(s, keeper, i)) continue;
+    if (statute(s, 'shrines') === 'suppressed' && obeys(s, keeper, i)) { hitStatute(s,'shrines'); continue; }
     c.shrine = { of: keeper.id, since: s.t, sanctioned: false, to: -1 };
     rec(s, 'shrine', { a: keeper.id, cell: i });
   }
@@ -48,7 +48,7 @@ export function sacred(s: State): void {
     for (const h of around(idx, s.side, i, P.far)) {
       const sp = head(s, h);
       if (!sp || h === keeper || sp.credulous < 0.6 || dist(s.side, h.home, i) > P.far || cover(h.store, askAhead(s, h))[first]! <= P.content) continue;
-      if (prohibited && (obeys(s, h, i) || obeys(s, keeper, i))) continue;
+      if (prohibited && (obeys(s, h, i) || obeys(s, keeper, i))) { hitStatute(s,'shrines'); continue; }
       let k = -1;
       for (let j = 0; j < NK; j++) if (!Kn[j]!.fixed && (k < 0 || h.store[j]! > h.store[k]!)) k = j;
       if (k < 0) continue;

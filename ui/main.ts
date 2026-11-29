@@ -5,7 +5,7 @@ import type { Clerk, Posture, RealmSlot } from '../sim/types.ts';
 import { clamp } from '../sim/math.ts';
 import { found } from '../sim/found.ts';
 import { advance } from '../sim/step.ts';
-import { LAWS as LAWS_ALL, STATUTES, clerkRegion, clerkTravel, commission, powerAt, whyNotCommission, writsMax, levies, actOn, freshDials, moveSeat, whyNotSeat, powersOf, underPower, whyNotAct, audience, build, clearingBarred, freshLaws, timberKind, whyNotBuild, cuts, hear, inscribeLaw, postClerk, royalClerks, judgeOf, localPower, openCourt, planesOf, setDial, setLaw, suretyFor, type Plane, type Ruling, type Width } from '../sim/court/court.ts';
+import { LAWS as LAWS_ALL, STATUTES, STATUTE_PARTS, type StatutePart, clerkRegion, clerkTravel, commission, powerAt, whyNotCommission, writsMax, levies, actOn, freshDials, moveSeat, whyNotSeat, powersOf, underPower, whyNotAct, audience, build, clearingBarred, freshLaws, timberKind, whyNotBuild, cuts, hear, inscribeLaw, postClerk, royalClerks, judgeOf, localPower, openCourt, planesOf, setDial, setLaw, suretyFor, type Plane, type Ruling, type Width } from '../sim/court/court.ts';
 import { askAhead, cover } from '../sim/value.ts';
 import { BY_HARM, KINDS, NEEDS, P, RECIPES, St, TOIL } from '../sim/tables.ts';
 import { grown, head, top } from '../sim/util.ts';
@@ -488,7 +488,6 @@ const RATE = { 0: 0, 1: 1 / 1.5, 5: 3, 20: 20 } as const;
 const capOf = (): number => P.hearings;
 
 const LAW_WORDS = Object.fromEntries(STATUTES.map(x => [x.key, [x.name, x.options]])) as Record<LawKey, [string, [string, string][]]>;
-const LAW_HINT = Object.fromEntries(STATUTES.map(x => [x.key, x.hint])) as Record<LawKey, string>;
 const DIALS: { key: keyof Dials; name: string; vals: (number | string)[]; show: (v: any) => string; hint: string }[] = [
   { key: 'grainShare', name: 'Grain levy', vals: [0, 0.05, 0.1, 0.15, 0.2], show: v => `${Math.round(v * 100)}%`, hint: 'Of every harvest from sown ground, to the bailiffs. Feeds the store; weighs on every house.' },
   { key: 'timberShare', name: 'Timber levy', vals: [0, 0.05, 0.1, 0.15, 0.2], show: v => `${Math.round(v * 100)}%`, hint: 'Of all timber cut. It pays for works.' },
@@ -524,13 +523,19 @@ const WORKS: [WorkKey, string, string, string][] = [
   ['chapel', 'Endowed chapel', '✝', 'The place grows holier, grievance near it fades faster, and your legitimacy grows a little each season.'],
 ];
 const LEGEND: Record<Lens, string> = {
-  want: 'Share of local households short of at least one essential need.',
-  factions: 'Share of local households whose grievance reaches the Crown’s threshold.',
+  want: 'Denser crimson hatching marks a larger share of households short of essentials.',
+  factions: 'Vermilion stripes mark aggrieved households, with darker fills where more are aggrieved.',
   sacred: 'An index of sanctity, shrines and interdicts; red marks an interdict.',
-  jurisdiction: 'Colour identifies the local lordship; figures give the settlement population.',
+  jurisdiction: 'Color and heraldic hatching identify the lordship governing each tile.',
   ecology: 'An index of soil depletion, flooding and clearance.',
 };
-const GLYPHS = 'One square for each place the realm reckons with. Dots mark villages, small squares ranked seats, and the gold ring the Chancery’s seat. Diagonal furrows mark corn, paired dots woodland, horizontal bars uplands and broken dashes flooded ground. Dark lines bound lordships.';
+const lensCycle: Record<Lens,string> = {
+  want: 'Tap the figure to visit shires in want, starting with the shortest food reserves.',
+  factions: 'Tap the figure to visit aggrieved shires, strongest grievance first.',
+  sacred: 'Tap the figure to visit interdicts and unsanctioned shrines, longest penalties first.',
+  jurisdiction: 'Tap the figure to visit governed tiles, starting with settled places.',
+  ecology: 'Tap the figure to visit stressed land, highest combined damage first.'
+};
 
 const talliesNow = (): number => s.court?.tallies ?? 0;
 /** Up, down or level against a season ago. */
@@ -845,7 +850,7 @@ function mapView(): string {
 /** The lens bar, and the key when asked for. */
 function lensBar(): string {
   const lenses = (['want', 'factions', 'sacred', 'jurisdiction', 'ecology'] as const).map(k => `<button data-lens="${k}" aria-pressed="${lens === k}">${({ want: 'Want', factions: 'Factions', sacred: 'Sacred', jurisdiction: 'Lords', ecology: 'Land' })[k]}</button>`).join('');
-  return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button>${mode === 'cockpit' ? `<button class="tlink" data-charter="toggle" aria-pressed="${drawing}">Charter</button>` : ''}</nav>${keyOpen ? `<p class="key small">${LEGEND[lens]} ${GLYPHS}</p>` : ''}`;
+  return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button>${mode === 'cockpit' ? `<button class="tlink" data-charter="toggle" aria-pressed="${drawing}">Charter</button>` : ''}</nav>${keyOpen ? `<p class="key small">${LEGEND[lens]}<br>${lensCycle[lens]}</p>` : ''}`;
 }
 function sheet(): string {
   if (picked < 0 || view !== 'map') return '';
@@ -905,17 +910,18 @@ function chronicleView(): string {
 }
 
 function lawsDeck(): string {
-  const pol = s.court!.policy, parts = { A: 'Land & Tenure', B: 'Custom, Credit & Order', C: 'The Two Swords' };
-  return (Object.keys(parts) as (keyof typeof parts)[]).map(part => {
-    const rows = STATUTES.filter(row => row.part === part);
-    const count = rows.filter(row => pol.lawSetAt[row.key] >= 0).length;
+  const pol = s.court!.policy;
+  return (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
+    const rows = STATUTES.filter(row => row.part === part), section = STATUTE_PARTS[part];
+    const count = rows.filter(row => pol.lawSetAt[row.key] >= 0 && pol.laws[row.key] !== row.none).length;
     const open = document.querySelector<HTMLDetailsElement>(`details[data-part="${part}"]`)?.open;
-    return `<details class="statute-group" data-part="${part}" ${open ? 'open' : ''}><summary>${parts[part]} <small class="${count ? 'has-active' : ''}">${count} active</small></summary>` + rows.map(({key: k}) => {
-    const [name, opts] = LAW_WORDS[k], set = (pol.lawSetAt[k] ?? -1) >= 0, warm = set && s.t - pol.lawSetAt[k] < 52;
-    return `<div class="law row" title="${esc(LAW_HINT[k])}"><div class="lname"><strong>${name}</strong>${pol.inscribed[k] ? ' <span class="gilt" title="On the roll">◉</span>' : ''}${warm ? ' <span class="dot" title="Laid down within the year: changing it now is caprice"></span>' : ''}<span class="small soft">${!set ? 'not laid down' : opts.find(([v]) => v === pol.laws[k])?.[1] ?? pol.laws[k]}</span></div>
-      <div class="small soft hint">${esc(LAW_HINT[k])}</div>
-      <div class="seg">${opts.map(([v, t]) => `<button data-law="${k}:${v}" aria-pressed="${set && pol.laws[k] === v}">${t}</button>`).join('')}</div></div>`;
-    }).join('') + '</details>';
+    return `<details class="statute-group" data-part="${part}" ${open ? 'open' : ''}><summary>${section.title}<small>${count} active</small></summary><p class="opt-effect">${section.summary}</p>` + rows.map(row => {
+      const k = row.key, set = pol.lawSetAt[k] >= 0, val = set ? pol.laws[k] : row.none;
+      const hits = pol.statuteHits?.[k] ?? 0, prev = pol.statuteHitsPrev?.[k] ?? 0;
+      const status = val === row.none ? 'Customary' : hits ? hits+'× this year' : prev ? prev+'× last year' : 'Active · 0×';
+      return `<div class="law row"><div class="lname"><strong>${row.name}</strong>${pol.inscribed[k] ? '<span class="gilt" title="On the roll">◉</span>' : ''}${set && s.t-pol.lawSetAt[k]<52 ? '<span class="dot" title="Changing this law within the year is caprice"></span>' : ''}<span class="small soft stat-hits">${status}</span></div>
+        <div class="seg">${row.options.map(([v,t]) => `<button data-law="${k}:${v}" aria-pressed="${val===v}">${t}</button>`).join('')}</div><p class="opt-effect">${row.effects[val]}</p></div>`;
+    }).join('')+'</details>';
   }).join('');
 }
 const rateLabel = (rate: number): string => rate === 1 ? '1.0× cust.' : rate + '×';
@@ -934,6 +940,7 @@ app.addEventListener('input', e => {
   output.value = rateLabel(rate);
   output.classList.toggle('adjusted', rate !== 1);
   slider.setAttribute('aria-valuetext', output.value);
+  row.querySelector('.rate-tag')!.textContent = rateTag(rate);
   row.querySelector('.rate-cost')!.textContent = rateCost(k, rate);
   const group = slider.closest('.rate-group')!;
   const changed = group.querySelectorAll('.rate-value.adjusted').length;
@@ -941,6 +948,15 @@ app.addEventListener('input', e => {
   // The live controls already reflect this render. Preserve focus on the next simulation paint.
   document.getElementById('deck')!.dataset.h = dialsDeck();
 });
+const rateTag = (r: number): string => r < 1 ? 'Cheap · eases debtors, risks hoarding & off-assize trade' : r > 1 ? 'Dear · draws surplus labour here, squeezes buyers' : '';
+const dialEffects: Record<string, Record<string,string>> = {
+  measure: { lords: 'A debt or yield share weighs 10% more at payment, favoring the recipient.', kings: 'Debts and yield shares are paid at their stated measure.', small: 'A debt or yield share weighs 10% less at payment, easing the payer’s burden.' },
+  boonCap: { 0: 'Tenants keep all their workdays when the lord calls for boon-work.', 1: 'The lord can call for up to one day of boon-work per tenant household each week.', 2: 'The lord can call for up to two days of boon-work per tenant household each week.', 3: 'The lord can call for up to three days of boon-work per tenant household each week.', 6: 'The Crown sets no weekly cap, leaving the lord’s demand and available labor to determine the call.' },
+  bloodPrice: { 0.5: 'A violent death incurs half the customary bond and leaves the victim’s kin more hostile.', 1: 'A violent death incurs the customary blood-price bond.', 1.5: 'A violent death costs the killer’s house half as much again in compensation.', 2: 'A violent death doubles the compensation owed by the killer’s house.' },
+  debtTerm: { 13: 'New loans fall due after 13 weeks, giving lenders a quick return and debtors little time.', 26: 'New loans fall due after 26 weeks, giving debtors half a year to repay.', 52: 'New loans fall due after the customary year.', 104: 'New loans give debtors two years to repay, making lenders more reluctant to extend credit.' },
+  titheCeiling: { 0: 'Households keep the entire yield that would have gone to the parish.', 0.05: 'The parish can take at most one twentieth of the yield, leaving more with producers.', 0.1: 'The parish can collect up to the customary tenth of the yield.', 0.15: 'The parish can collect up to 15% when its assessed share runs above the customary tenth.' },
+  sanctuaryTerm: { 0: 'Holy ground gives fugitives no time under ordinary sanctuary protection.', 6: 'Fugitives have six weeks of sanctuary, the game’s forty-day term, before ordinary enforcement resumes.', 13: 'Fugitives have one season of protection from the first claim on holy ground.', '-1': 'Sanctuary has no time limit while the conditions for refuge hold.' }
+};
 function dialsDeck(): string {
   const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
   const groups: [string, string[]][] = [['Food & Drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & Dress', ['timber', 'fleece', 'cloth']], ['Iron & Tools', ['ore', 'blade', 'coulter']]];
@@ -950,9 +966,9 @@ function dialsDeck(): string {
     const rate = rates[k] ?? 1, value = rateLabel(rate);
     const name = cap(id === 'haul' ? 'fish' : id === 'brine' ? 'salt' : id);
     return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><div class="rate-meta"><span class="rate-cost">${rateCost(k, rate)}</span> · <output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div></div>
-      <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"></div>`;
+      <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"><small class="rate-tag">${rateTag(rate)}</small></div>`;
   };
-  const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
+  const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${dialEffects[key]?.[cur] ?? hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
   return `<div class="label">Royal measure</div>${pick('measure', d.measure ?? 'kings', [['lords', 'Lord’s bushel'], ['kings', 'King’s standard'], ['small', 'Small']], 'Weights & measures', 'Applies when the next debt or harvest share is paid.')}
     ${pick('boonCap', String(d.boonCap), [['0', '0d'], ['1', '1d'], ['2', '2d'], ['3', '3d'], ['6', 'Unchecked']], 'Lord’s boon-work cap', 'Applies at the next weekly labour call. A low cap relieves tenants and angers lords.')}
     ${pick('bloodPrice', String(d.bloodPrice), [['0.5', '0.5×'], ['1', '1.0×'], ['1.5', '1.5×'], ['2', '2.0×']], 'Wergild / Blood-Price', 'Sets compensation at the next violent death. Higher prices discourage violent takings.')}
@@ -980,7 +996,14 @@ function clerksDeck(): string {
   const pol = s.court!.policy;
   const can = (Object.keys(LAW_WORDS) as LawKey[]).filter(k => pol.lawSetAt[k] >= 0 && !pol.inscribed[k]);
   const pool = royalClerks(s.court!);
-  const effects: Record<RealmSlot, string> = { eyre: `Gain reach & legitimacy · ${(P.eyreCost / 26).toFixed(1)} tallies/week`, inquest: 'Expose false claims · hidden dues breed grievance', tallage: 'Retire tallies · estates gain grievance', stay: 'Halt seizures · credit tightens', penance: 'Ease spiritual penalties · commits a clerk', purveyance: 'Feed starving shires · issue tallies' };
+  const effects: Record<RealmSlot, string> = {
+    eyre: `Gain Reach & Legitimacy · adds ${(P.eyreCost/26).toFixed(1)} tallies/week`,
+    inquest: 'Expose hidden dues & false claims · stirs local grief',
+    tallage: 'Retire royal tallies · estates gain grievance',
+    stay: 'Halt debt seizures & cool factions · chills new credit',
+    penance: 'Fade interdicts, stains & bans · no material relief',
+    purveyance: 'Feed starving shires from rich estates · adds tallies & lord grief'
+  };
   return '<div class="office-board">' + (Object.keys(slots) as RealmSlot[]).map(slot => {
     const k = pool.find(k => k.target.kind === 'slot' && k.target.slot === slot);
     const name = slots[slot][0];

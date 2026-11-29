@@ -8,7 +8,7 @@ import { askAhead, cover, drive, welfare, welfareLater, zeros } from '../value.t
 import { around, bloodPriceWeight, debtTerm, bond, dist, grown, head, hearthIndex, holdsByCell, kinOf, muster, near, rec, struggle, sheltered, tenancies, tie, top, warm, type Tenancy } from '../util.ts';
 import { bear } from './grow.ts';
 import { tBar } from './sky.ts';
-import { staffed, boundByLaw, chilled, workBarred, obeys, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
+import { hitStatute, staffed, boundByLaw, chilled, workBarred, obeys, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
 import { weekOf, type Body, type Bond, type Person, type State } from '../types.ts';
 
 interface Opt { r: number; cell: number; mine: number; take: boolean; score: number; rent: number }
@@ -247,7 +247,10 @@ function idleRights(s: State, L: Land, id: number): { rb: Bond; cell: number }[]
   const idle = (b: Bond): boolean => !L.letOn.has(b.id) && s.t - b.used >= P.idle && s.t - b.since >= P.idle;
   for (const b of L.landOf.get(id) ?? []) if (b.strength >= 0.5 && idle(b)) out.push({ rb: b, cell: b.cell });
   // Ground held on a letting may be let on again, unless subletting is barred.
-  for (const x of L.letsOf.get(id) ?? []) if (idle(x.lease) && (statute(s, 'sublet') !== 'barred' || !obeys(s, s.bodies[id]!, x.cell))) out.push({ rb: x.lease, cell: x.cell });
+  for (const x of L.letsOf.get(id) ?? []) if (idle(x.lease)) {
+    if (statute(s,'sublet') === 'barred' && obeys(s,s.bodies[id]!,x.cell)) hitStatute(s,'sublet');
+    else out.push({ rb: x.lease, cell: x.cell });
+  }
   return out;
 }
 
@@ -322,13 +325,15 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
         }
       }
       if (!get || recvA <= 0) continue;
+      if (!privateDeal && !deferredOk) hitStatute(s,'deferred');
+      if (!privateDeal && surety && !pledgesOk) hitStatute(s,'pledges');
       if (!far || recvA > far.recvA) far = { B, recvA, costB, want };
       for (const have of haves) {
         if (have === want && have !== 'G') continue;
         if (have === 'G' && want === 'G') continue;
         if (want === 'U' && have === 'LS') continue;
         // With spoken debts banned, a promise needs a witness: kin or a fellow of one body.
-        if (spokenBan && have !== 'G' && have !== 'U' && !witnessed && !privateDeal) continue;
+        if (spokenBan && have !== 'G' && have !== 'U' && !witnessed && !privateDeal) { hitStatute(s,'spoken'); continue; }
         const way = `${want === 'U' && have === 'L' ? 'Y' : have}>${want}`;
         const known = a.ways[way];
         if (!known && a.stuck < P.stuck) continue;
@@ -707,7 +712,7 @@ function roam(s: State, L: Land, c: Ctx): void {
   // A tenant tied to the land may not go. One that holds of a lord and could do better elsewhere, in want or reaching
   // for ground of its own, first tells its lord it will leave, and waits a season to see what comes of it.
   const manor = s.bonds.find(x => x.about === 'bond' && x.a === b.id && x.way === 'manor');
-  if (manor && (manor.basis === 'bound' || (boundByLaw(s) && obeys(s, b, b.home))) && !outcast) return;
+  if (manor?.basis === 'bound' && !outcast) return;
   const reaching = !!manor && c.drive > 0.3 && s.t - b.since >= 26;
   if (!outcast && !reaching && (c.pressNeed !== BY_HARM[0] || s.t - b.since < 26)) return;
   const here = prospect(s, L, c, b.home);
@@ -718,6 +723,7 @@ function roam(s: State, L: Land, c: Ctx): void {
     if (p > bestP) { bestP = p; best = cell; }
   }
   if (best < 0) return;
+  if (manor && !outcast && boundByLaw(s) && obeys(s,b,b.home)) { hitStatute(s,'movement'); return; }
   if (manor && !outcast && !freeByLaw(s)) {
     if (b.threat < 0) { b.threat = s.t; rec(s, 'tell', { a: b.id, b: manor.b, cell: best }); return; }
     if (s.t - b.threat < P.wait) return;

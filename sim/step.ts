@@ -1,3 +1,4 @@
+import { rollStatuteYear } from './court/court.ts';
 // The week. The same processes in the same order, every week. The step is a pure function:
 // the state it is given is never touched, and the same seed always gives the same realm.
 
@@ -33,6 +34,7 @@ export function advance(s: State, keepLog = false): State {
   settle(s);        // what was learned is kept by people
   gather(kinBefore, s);  // bodies form and dissolve
   s.t++;
+  if (s.t % 52 === 0) rollStatuteYear(s);
   return s;
 }
 

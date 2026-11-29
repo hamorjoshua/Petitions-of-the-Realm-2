@@ -5,7 +5,7 @@ import { designationAt } from '../regions.ts';
 import { BY_HARM, Kn, NEEDS, NK, NN, P, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
 import { around, bond, leaves, living, sheltered, setTie, dist, head, holdsByCell, kinOf, might, muster, rec, served as remember, struggle, tie, top, warm } from '../util.ts';
-import { obeys, staffed, measureOf, rateOf, statute } from '../court/court.ts';
+import { hitStatute, obeys, staffed, measureOf, rateOf, statute } from '../court/court.ts';
 import type { Body, Bond, Person, State } from '../types.ts';
 
 /** The needs a kind serves, for saying why someone's cover fell. */
@@ -71,8 +71,8 @@ export function bind(s: State): void {
     let h = over.find(x => x.a === u.body);
     const enc = statute(s, 'enclosure'), U = s.bodies[u.body]!;
     // Protected commons: use makes no new holding but on a house's own ground. A lord may enclose ground held but left idle.
-    if (!h && enc === 'protect' && u.cell !== U.home && obeys(s, U, u.cell)) continue;
-    if (!h && enc === 'enclose' && U.rank === 'lord') { const idle = over.find(x => x.basis !== 'vow' && s.t - x.used >= P.idle); if (idle) { idle.a = U.id; idle.basis = 'word'; idle.used = s.t; rec(s, 'take', { a: U.id, b: -1, cell: u.cell, kind2: -4 }); h = idle; } }
+    if (!h && enc === 'protect' && u.cell !== U.home && obeys(s, U, u.cell)) { hitStatute(s,'enclosure'); continue; }
+    if (!h && enc === 'enclose' && U.rank === 'lord') { const idle = over.find(x => x.basis !== 'vow' && s.t - x.used >= P.idle); if (idle) { hitStatute(s,'enclosure'); idle.a = U.id; idle.basis = 'word'; idle.used = s.t; rec(s, 'take', { a: U.id, b: -1, cell: u.cell, kind2: -4 }); h = idle; } }
     if (!h) {
       let sum = 0;
       for (const x of over) sum += x.strength;
@@ -240,11 +240,12 @@ export function bind(s: State): void {
       const wed = statute(s, 'marriage'), wb0 = s.bodies[w.body]!, lordA = top(s, mb), lordB = top(s, wb0);
       const prohibited = (wed === 'local' && dist(s.side, mb.home, wb0.home) > P.reach)
         || (wed === 'barred' && lordA.id !== lordB.id && (lordA.rank === 'lord' || lordB.rank === 'lord'));
-      if (prohibited && (obeys(s, mb, wb0.home) || obeys(s, wb0, wb0.home))) continue;
+
       const age = (s.t - w.born) / 52;
       if (age < P.wedShe || age > P.bearTo + 8) continue;
       if (w.id === m.mother || w.father === m.id) continue;
       if ((m.mother >= 0 && m.mother === w.mother) || (m.father >= 0 && m.father === w.father)) continue;
+      if (prohibited && (obeys(s, mb, wb0.home) || obeys(s, wb0, wb0.home))) { hitStatute(s,'marriage'); continue; }
       const wb = s.bodies[w.body]!, d = dist(s.side, mb.home, wb.home), gap = Math.abs((w.born - m.born) / 52);
       if (d > P.far || gap > 15 || tie(s, mb.id, wb.id) < P.barAt || tie(s, wb.id, mb.id) < P.barAt) continue;
       const score = d * 10 + gap;
@@ -255,7 +256,7 @@ export function bind(s: State): void {
     taken.add(best);
     m.spouse = w.id; w.spouse = m.id;
     // By the lord's leave: the bride's house pays him a fine, a twentieth of what it holds.
-    if (statute(s, 'marriage') === 'leave') { const wb1 = s.bodies[w.body]!, Lr = top(s, wb1); if (Lr.rank === 'lord' && Lr !== wb1 && obeys(s, wb1, wb1.home)) for (let k = 0; k < wb1.store.length; k++) { const q = wb1.store[k]! * 0.05; wb1.store[k] = wb1.store[k]! - q; Lr.store[k] = Lr.store[k]! + q; } }
+    if (statute(s, 'marriage') === 'leave') { const wb1 = s.bodies[w.body]!, Lr = top(s, wb1); if (Lr.rank === 'lord' && Lr !== wb1 && obeys(s, wb1, wb1.home)) { hitStatute(s,'marriage'); for (let k = 0; k < wb1.store.length; k++) { const q = wb1.store[k]! * 0.05; wb1.store[k] = wb1.store[k]! - q; Lr.store[k] = Lr.store[k]! + q; } } }
     bond(s, { about: 'person', a: m.id, b: w.id, basis: 'word' });
     rec(s, 'wed', { a: m.id, b: w.id, cell: mb.home });
   }

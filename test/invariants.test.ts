@@ -347,3 +347,35 @@ test('a pale excludes outside trading partners and retains internal trade offers
   assert.ok(closed.every(([a,b]) => !acrossPale(s,a,b)));
   assert.ok(closed.some(([a,b]) => a !== b && [1,2].includes(a) && [1,2].includes(b)));
 });
+
+test('every selectable statute has an explanation in one of the five sections', async () => {
+  const { STATUTES, STATUTE_PARTS } = await import('../sim/court/court.ts');
+  assert.deepEqual(Object.keys(STATUTE_PARTS).map(part => STATUTES.filter(r => r.part === part).length), [4,5,5,3,6]);
+  for (const row of STATUTES) {
+    assert.ok(row.effects[row.none]);
+    for (const [val] of row.options) assert.ok(row.effects[val], row.key + '/' + val);
+  }
+});
+
+test('statute counters record enforcement, ignore a weak Crown and roll once per year', async () => {
+  const { openCourt, setLaw, hitStatute, rollStatuteYear, workBarred } = await import('../sim/court/court.ts');
+  const { Rc, Kn } = await import('../sim/tables.ts');
+  const { head } = await import('../sim/util.ts');
+  const s = found(3), c = openCourt(s,'cockpit'), p = c.policy;
+  const b = s.bodies.find(x=>x.alive && !x.rank && head(s,x))!;
+  head(s,b)!.scruple = 1;
+  const recipe = Rc.find(r=>r.out.some(([k])=>Kn[k]!.lux))!;
+  setLaw(s,'sumptuary','restricted');
+  assert.ok(workBarred(s,b,b.home,recipe));
+  assert.equal(p.statuteHits.sumptuary,1);
+  p.weak = true;
+  hitStatute(s,'sumptuary');
+  p.weak = false;
+  s.t=52;
+  rollStatuteYear(s);
+  assert.deepEqual(p.statuteHitsPrev,{sumptuary:1});
+  assert.deepEqual(p.statuteHits,{});
+  hitStatute(s,'forest',2);
+  rollStatuteYear(s);
+  assert.deepEqual(p.statuteHits,{forest:2});
+});

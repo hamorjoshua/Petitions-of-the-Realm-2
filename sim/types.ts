@@ -215,6 +215,9 @@ export interface Designation {
   holder: number; since: number; inscribed?: boolean;
 }
 export interface Policy {
+  statuteYear: number;
+  statuteHits: Partial<Record<LawKey, number>>;
+  statuteHitsPrev: Partial<Record<LawKey, number>>;
   designations?: Designation[];
   laws: Laws;
   /** When each law was last laid down (-1: never; a law never laid down settles nothing), whether it is on the roll, and what it has settled. */
