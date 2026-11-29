@@ -2,7 +2,7 @@
 // Last week's choices are carried out against what is there now.
 
 import { AIDERS, Kn, NS, P, Rc, St } from '../tables.ts';
-import { clearingBarred, measureOf, statute, titheSkim, toCrown } from '../court/court.ts';
+import { workBarred, obeys, measureOf, statute, titheSkim, toCrown } from '../court/court.ts';
 import { around, dist, head, near, sheltered, hearthIndex, holdsByCell, kinOf, payRent, rec, struggle, tenancies, tie } from '../util.ts';
 import { bear } from './grow.ts';
 import type { Body, Bond, State, Work } from '../types.ts';
@@ -16,6 +16,7 @@ export function make(s: State): void {
     const helpLeft = b.store.map(q => q * P.days);
     for (const w of b.plan) {
       const r = Rc[w.r]!, c = s.cells[w.cell]!;
+      if (workBarred(s, b, w.cell, r)) continue;
       let m = w.days * Math.max(0, 1 - P.travel * dist(s.side, b.home, w.cell)) * (b.skill[w.r] ?? 1), aid = -1;
       if (r.aid) for (const k of AIDERS[r.aid] ?? []) if (helpLeft[k]! >= w.days) { helpLeft[k] = helpLeft[k]! - w.days; m *= Kn[k]!.aids[r.aid]!; aid = k; break; }
       for (const [st] of r.from) { const x = c.stock[st]!; m *= x / (x + St[st]!.thin); }
@@ -73,7 +74,7 @@ export function make(s: State): void {
       else if (sum >= P.held && guard && !over.some(h => h.a === b.id)) m *= struggle(s, kin, b, guard, s.nrec, 'need');
       if (m <= 1e-9) continue;
     }
-    if (r.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, j.w.cell, b.home)) continue;
+
     for (const [st, q] of r.from) { c.stock[st] = Math.max(0, c.stock[st]! - q * m); if (St[st]!.holds && St[st]!.holds! >= 0.5) { c.cleared += q * m; c.clearedBy = b.id; } }
     for (const [k, q] of r.inp) b.store[k] = Math.max(0, b.store[k]! - q * m);
     for (const [k, q] of r.out) b.store[k] = b.store[k]! + q * m;
@@ -86,7 +87,7 @@ export function make(s: State): void {
       // Those of a pure creed give nothing to a holy body whose head is stained: his rites are void to them.
       if (bd.way === 'tithe' && b.creed.purity > 0.6 && (head(s, to)?.stained ?? 0) >= P.stainMark) continue;
       // One with little scruple keeps back half of what it owes the Crown. The bailiff cannot see what is not shown him.
-      const hides = bd.way === 'crown' && (head(s, b)?.scruple ?? 1) < 0.4;
+      const hides = bd.way === 'crown' && !obeys(s, b, j.w.cell);
       const lv = bd.way === 'crown' ? s.court?.policy.levy : undefined, skim = bd.way === 'tithe' ? titheSkim(s) : 0;
       // A capped tithe is half a tenth; and the realm's measure weighs on every share paid.
       const part = (bd.way === 'tithe' && statute(s, 'tithe') === 'capped' ? 0.5 : 1) * measureOf(s);

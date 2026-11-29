@@ -258,3 +258,20 @@ test('appointing a warden caps Reach immediately and records only the applied ga
     assert.equal(c.ledger?.find(e => e.why === 'a warden appointed')?.d ?? 0, 5 - reach);
   }
 });
+
+test('scruple gates evasion and active enforcement deters marginal households', async () => {
+  const { openCourt, obeys } = await import('../sim/court/court.ts');
+  const { head } = await import('../sim/util.ts');
+  const s = found(3), c = openCourt(s, 'cockpit');
+  const b = s.bodies.find(b => head(s, b))!, h = head(s, b)!;
+  c.reach = 0;
+  c.policy.dials.bailiff = 'regular';
+  h.scruple = 0.5;
+  assert.ok(obeys(s, b, b.home));
+  h.scruple = 0.35;
+  assert.equal(obeys(s, b, b.home), false);
+  c.policy.dials.bailiff = 'strict';
+  assert.ok(obeys(s, b, b.home));
+  h.scruple = 0.05;
+  assert.equal(obeys(s, b, b.home), false);
+});

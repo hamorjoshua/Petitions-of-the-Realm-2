@@ -5,7 +5,7 @@
 import { BY_HARM, Kn, NK, P } from '../tables.ts';
 import { askAhead, cover } from '../value.ts';
 import { around, dist, grown, head, hearthIndex, rec } from '../util.ts';
-import { statute } from '../court/court.ts';
+import { obeys, statute } from '../court/court.ts';
 import type { State } from '../types.ts';
 
 export function sacred(s: State): void {
@@ -24,11 +24,12 @@ export function sacred(s: State): void {
   const struck = new Set(s.log.filter(r => r.k === 'decay' && r.q2 === 1 && r.cell >= 0).map(r => r.cell));
   for (const i of struck) {
     const c = s.cells[i]!;
-    if (c.shrine || c.awe >= P.shrineChance || statute(s, 'shrines') === 'suppressed') continue;
+    if (c.shrine || c.awe >= P.shrineChance) continue;
     const hs = idx[i]!.filter(b => b.alive && b.members.length);
     const heads = hs.map(b => head(s, b)).filter(h => h !== undefined);
     if (!heads.length || heads.reduce((x, h) => x + h!.credulous, 0) / heads.length < 0.55) continue;
     const keeper = hs.sort((x, y) => y.store.reduce((a, q) => a + q, 0) - x.store.reduce((a, q) => a + q, 0))[0]!;
+    if (statute(s, 'shrines') === 'suppressed' && obeys(s, keeper, i)) continue;
     c.shrine = { of: keeper.id, since: s.t, sanctioned: false, to: -1 };
     rec(s, 'shrine', { a: keeper.id, cell: i });
   }
@@ -39,11 +40,12 @@ export function sacred(s: State): void {
     if (!sh || !s.bodies[sh.of]?.alive) continue;
     // Offerings go only to sanctioned shrines, or to none, if the statute on pilgrimage says so.
     const pil = statute(s, 'shrines');
-    if (pil === 'suppressed' || (pil === 'sanctioned' && !sh.sanctioned)) continue;
+    const prohibited = pil === 'suppressed' || (pil === 'sanctioned' && !sh.sanctioned);
     const keeper = s.bodies[sh.of]!, share = sh.sanctioned && sh.to >= 0 && s.bodies[sh.to]?.alive ? s.bodies[sh.to]! : undefined;
     for (const h of around(idx, s.side, i, P.far)) {
       const sp = head(s, h);
       if (!sp || h === keeper || sp.credulous < 0.6 || dist(s.side, h.home, i) > P.far || cover(h.store, askAhead(s, h))[first]! <= P.content) continue;
+      if (prohibited && (obeys(s, h, i) || obeys(s, keeper, i))) continue;
       let k = -1;
       for (let j = 0; j < NK; j++) if (!Kn[j]!.fixed && (k < 0 || h.store[j]! > h.store[k]!)) k = j;
       if (k < 0) continue;

@@ -7,7 +7,7 @@ import { askAhead, cover, drive, welfare, welfareLater, zeros } from '../value.t
 import { around, bloodPriceWeight, debtTerm, bond, dist, grown, head, hearthIndex, holdsByCell, kinOf, muster, near, rec, struggle, sheltered, tenancies, tie, top, warm, type Tenancy } from '../util.ts';
 import { bear } from './grow.ts';
 import { tBar } from './sky.ts';
-import { staffed, boundByLaw, chilled, clearingBarred, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
+import { staffed, boundByLaw, chilled, workBarred, obeys, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
 import { weekOf, type Body, type Bond, type Person, type State } from '../types.ts';
 
 interface Opt { r: number; cell: number; mine: number; take: boolean; score: number; rent: number }
@@ -104,14 +104,11 @@ function options(s: State, L: Land, b: Body): Opt[] {
   const out: Opt[] = [];
   for (let ri = 0; ri < Rc.length; ri++) {
     const r = Rc[ri]!;
-    if (!r.from.length && !r.to.length) { out.push({ r: ri, cell: b.home, mine: 1, take: false, score: 1, rent: 0 }); continue; }
+    if (!r.from.length && !r.to.length) { if (workBarred(s, b, b.home, r)) continue; out.push({ r: ri, cell: b.home, mine: 1, take: false, score: 1, rent: 0 }); continue; }
     const cands: Opt[] = [];
     for (const cell of near(s.side, b.home, P.reach)) {
       const c = s.cells[cell]!, far = 1 - P.travel * dist(s.side, b.home, cell);
-      // Goods the sumptuary statute keeps for lords and clergy are not made by common houses.
-      if (!b.rank && r.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted') continue;
-      // In a forest the Crown has set aside, nothing that holds the soil may be taken.
-      if (r.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home)) continue;
+      if (workBarred(s, b, cell, r)) continue;
       let score = 0;
       if (r.from.length) {
         const st = r.from[0]![0], x = c.stock[st]!;
@@ -180,7 +177,7 @@ function context(s: State, L: Land, b: Body): Ctx | null {
     let w = 0;
     for (const [k, q] of r.out) w += q * (direct[k]! + extra[k]!);
     for (const [st, q] of r.to) for (const [k, per] of gathered(st)) w += q * o.score * per * direct[k]! * P.later;
-    return w;
+    return w * (b.skill[o.r] ?? 1);
   };
   for (const k of Object.keys(AIDERS)) {
     let best = 0;
@@ -249,7 +246,7 @@ function idleRights(s: State, L: Land, id: number): { rb: Bond; cell: number }[]
   const idle = (b: Bond): boolean => !L.letOn.has(b.id) && s.t - b.used >= P.idle && s.t - b.since >= P.idle;
   for (const b of L.landOf.get(id) ?? []) if (b.strength >= 0.5 && idle(b)) out.push({ rb: b, cell: b.cell });
   // Ground held on a letting may be let on again, unless subletting is barred.
-  if (statute(s, 'sublet') !== 'barred') for (const x of L.letsOf.get(id) ?? []) if (idle(x.lease)) out.push({ rb: x.lease, cell: x.cell });
+  for (const x of L.letsOf.get(id) ?? []) if (idle(x.lease) && (statute(s, 'sublet') !== 'barred' || !obeys(s, s.bodies[id]!, x.cell))) out.push({ rb: x.lease, cell: x.cell });
   return out;
 }
 
@@ -284,10 +281,8 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
   if (!wants.length) return false;
   // What it has to give.
   const deferredOk = statute(s, 'deferred') !== 'banned';
-  const haves: Side[] = deferredOk ? ['L', 'D', 'G'] : ['D', 'G'];
-  if (surety && statute(s, 'pledges') !== 'banned') haves.push(...(deferredOk ? ['LS', 'DS'] as Side[] : ['DS'] as Side[]));
+  const pledgesOk = statute(s, 'pledges') !== 'banned';
   const spokenBan = statute(s, 'spoken') === 'banned';
-  if (myIdle.length) haves.push('U');
 
   if (a.aim && (s.t - a.aim.since > P.resolve || !s.bodies[a.aim.for]!.alive)) { rec(s, 'plan', { a: a.id, b: a.aim.for, kind: a.aim.kind, q2: -1 }); a.aim = null; }
   let best: { B: Ctx; way: string; get: Item; give: Item; gainA: number; share: number } | null = null;
@@ -296,6 +291,15 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
   for (const B of reachable(s, L, A)) {
     if (B === A || tie(s, a.id, B.b.id) < P.barAt || tie(s, B.b.id, a.id) < P.barAt) continue;
     if (shuns(s, a, B.b) || shuns(s, B.b, a) || L.bars.some(x => (x.b === a.id && dist(s.side, x.cell, B.b.home) <= P.reach) || (x.b === B.b.id && dist(s.side, x.cell, a.home) <= P.reach))) continue;
+    const witnessed = (L.kin.get(a.id)?.has(B.b.id) ?? false) || (a.of >= 0 && a.of === B.b.of);
+    const privateDeal = !witnessed && !obeys(s, a, B.b.home) && !obeys(s, B.b, B.b.home);
+    const haves: Side[] = ['D', 'G'];
+    if (deferredOk || privateDeal) haves.unshift('L');
+    if (surety && (pledgesOk || privateDeal)) {
+      if (deferredOk || privateDeal) haves.push('LS');
+      haves.push('DS');
+    }
+    if (myIdle.length) haves.push('U');
     const tB = trust(B, A);
     for (const want of wants) {
       // What A would get from B, what it is worth to A, and what it costs B.
@@ -323,7 +327,7 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
         if (have === 'G' && want === 'G') continue;
         if (want === 'U' && have === 'LS') continue;
         // With spoken debts banned, a promise needs a witness: kin or a fellow of one body.
-        if (spokenBan && have !== 'G' && have !== 'U' && !((L.kin.get(a.id)?.has(B.b.id) ?? false) || (a.of >= 0 && a.of === B.b.of))) continue;
+        if (spokenBan && have !== 'G' && have !== 'U' && !witnessed && !privateDeal) continue;
         const way = `${want === 'U' && have === 'L' ? 'Y' : have}>${want}`;
         const known = a.ways[way];
         if (!known && a.stuck < P.stuck) continue;
@@ -350,9 +354,11 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
           if (want === 'U') { if (sure < 0.5) { rulesStood = true; continue; } give = { t: 'Y', kind: -1, q: share, rb: null, cell: get.cell }; costA = share * recvA; }
           else {
             let k = get.kind >= 0 ? get.kind : 0;
-            if (get.kind < 0) for (let j = 0; j < NK; j++) if (A.pend[j]! * B.v[j]! > A.pend[k]! * B.v[k]!) k = j;
+            if (get.kind < 0) for (let j = 0; j < NK; j++) if (A.pend[j]! * B.v[j]! * rateOf(s, j) > A.pend[k]! * B.v[k]! * rateOf(s, k)) k = j;
             if (B.v[k]! <= 1e-6) continue;
-            const q = target / (P.patience * t * B.v[k]!);
+            // Quote the principal at the assize for goods advanced; value goods promised for labour at their own rate.
+            const q = get.kind >= 0 ? target * rateOf(s, get.kind) / (P.patience * t * B.v[k]!)
+              : target / (P.patience * t * B.v[k]! * rateOf(s, k));
             if (get.kind >= 0 && q > 2 * get.q) { if (q * sure <= 2 * get.q) rulesStood = true; continue; }
             give = { t: have, kind: k, q, rb: null, cell: -1 }; costA = 0.6 * A.v[k]! * q;
           }
@@ -360,9 +366,12 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
           if (anyRush(A) || B.dayWorth <= 1e-6) continue;
           // Days of work for goods the Chancery has assized, before witnesses: the days are fixed by the schedule, and
           // either side may find the terms will not do.
-          const fixed = get.kind >= 0 && get.q > 0 && rateOf(s, get.kind) !== 1 && ((L.kin.get(a.id)?.has(B.b.id) ?? false) || (a.of >= 0 && a.of === B.b.of));
-          const D = fixed ? get.q * TOIL[get.kind]! * rateOf(s, get.kind) : target / (B.dayWorth * t);
-          if (fixed && (B.dayWorth * D * t < costB || A.dayWorth * D > recvA)) continue;
+          const fixed = get.kind >= 0 && get.q > 0 && rateOf(s, get.kind) !== 1;
+          let D = fixed ? get.q * TOIL[get.kind]! * rateOf(s, get.kind) : target / (B.dayWorth * t);
+          if (fixed && (B.dayWorth * D * t < costB || A.dayWorth * D > recvA || D > 40)) {
+            if (!privateDeal) continue;
+            D = target / (B.dayWorth * t);
+          }
           if (D > 40) { if (D * sure <= 40) rulesStood = true; continue; }
           give = { t: have, kind: -1, q: D, rb: null, cell: -1 }; costA = A.dayWorth * D;
         } else if (have === 'U') {
@@ -448,6 +457,8 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
       }
     }
   }
+  const carryDays = (k: number, j: number, q: number, rate: number, distance: number): number =>
+    Math.min(2, q * (Kn[k]!.weight + rate * Kn[j]!.weight) * distance * P.carry);
   // Trade: each gives what it values less for what it values more.
   let best: { B: Ctx; k: number; j: number; ra: number; rb: number } | null = null, bestEst = 0;
   for (const B of partners) {
@@ -458,7 +469,9 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
         if (j === k || B.v[j]! < 1e-6) continue;
         const ra = A.v[k]! / Math.max(A.v[j]!, 1e-6), rb = B.v[k]! / B.v[j]!;
         if (ra <= rb * P.edge) continue;
-        const est = Math.min(B.b.store[k]! * P.part, (a.store[j]! * 0.5) / rb) * A.v[k]! * (1 - Math.sqrt(rb / ra));
+        const quote = Math.sqrt(Math.min(ra, rb * 4) * rb);
+        const quantity = Math.min(B.b.store[k]! * P.part, (a.store[j]! * 0.5) / quote);
+        const est = quantity * (A.v[k]! - quote * A.v[j]!) - A.dayWorth * carryDays(k, j, quantity, quote, dist(s.side, a.home, B.b.home));
         if (est > bestEst) { bestEst = est; best = { B, k, j, ra, rb }; }
       }
     }
@@ -471,23 +484,25 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
     const assized = rateOf(s, k) !== 1 || rateOf(s, j) !== 1, witnessed = (L.kin.get(a.id)?.has(b.id) ?? false) || (a.of >= 0 && a.of === b.of);
     const atAssize = (TOIL[k]! * rateOf(s, k)) / (TOIL[j]! * rateOf(s, j));
     const Wa = welfare(a.store, A.ahead), Wb = welfare(b.store, B.ahead);
-    const takes = (rate: number, q: number): boolean => gain(A, a.store, Wa, [[k, q], [j, -q * rate]]) > 0 && gain(B, b.store, Wb, [[k, -q], [j, q * rate]]) > 0;
+    const distance = dist(s.side, a.home, b.home), cut = tollOn(s, a.home, b.home);
+    const takes = (rate: number, q: number): boolean =>
+      gain(A, a.store, Wa, [[k, q * (1 - cut)], [j, -q * rate]]) > A.dayWorth * carryDays(k, j, q, rate, distance)
+      && gain(B, b.store, Wb, [[k, -q], [j, q * rate * (1 - cut)]]) > 0;
     const q0 = (rate: number): number => Math.min(b.store[k]! * P.part, (a.store[j]! * 0.5) / rate);
-    const formal = !assized || takes(atAssize, q0(atAssize)) || takes(atAssize, q0(atAssize) / 2);
+    const formal = !assized || [1, 2, 4, 8].some(divisor => q0(atAssize) / divisor > 0.01 && takes(atAssize, q0(atAssize) / divisor));
     const rate = assized && formal ? atAssize : agreed, black = assized && !formal;
     // Before witnesses no one deals off the assize: refused terms are simply no trade.
-    let qk = black && witnessed ? 0 : q0(rate);
+    let qk = black && (witnessed || obeys(s, a, b.home) || obeys(s, b, b.home)) ? 0 : q0(rate);
     for (let tries = 0; tries < 4 && qk > 0.01; tries++, qk /= 2) {
       const qj = qk * rate;
-      if (gain(A, a.store, Wa, [[k, qk], [j, -qj]]) <= 0 || gain(B, b.store, Wb, [[k, -qk], [j, qj]]) <= 0) continue;
+      if (!takes(rate, qk)) continue;
       // Between valleys the Crown takes its part of what each side receives.
-      const cut = tollOn(s, a.home, b.home);
       a.store[k] = a.store[k]! + qk * (1 - cut); a.store[j] = a.store[j]! - qj;
       b.store[k] = b.store[k]! - qk; b.store[j] = b.store[j]! + qj * (1 - cut);
       if (cut > 0) { toCrown(s, k, qk * cut, 'tolls'); toCrown(s, j, qj * cut, 'tolls'); }
       // A dealing off the assize, found out by strict bailiffs or the justices in eyre, forfeits a fifth of what changed hands.
       if (black && underWatch(s)) { const fa = Math.min(a.store[k]!, qk * 0.2), fb = Math.min(b.store[j]!, qj * 0.2); a.store[k] = a.store[k]! - fa; b.store[j] = b.store[j]! - fb; toCrown(s, k, fa, 'dealing off the assize'); toCrown(s, j, fb, 'dealing off the assize'); }
-      a.spent += Math.min(2, (qk * Kn[k]!.weight + qj * Kn[j]!.weight) * dist(s.side, a.home, b.home) * P.carry);
+      a.spent += carryDays(k, j, qk, rate, distance);
       warm(s, a.id, b.id, P.warm); warm(s, b.id, a.id, P.warm);
       rec(s, 'trade', { a: a.id, b: b.id, kind: k, q: qk, kind2: j, q2: qj, need: A.scarce, cell: b.home });
       return;
@@ -690,7 +705,7 @@ function roam(s: State, L: Land, c: Ctx): void {
   // A tenant tied to the land may not go. One that holds of a lord and could do better elsewhere, in want or reaching
   // for ground of its own, first tells its lord it will leave, and waits a season to see what comes of it.
   const manor = s.bonds.find(x => x.about === 'bond' && x.a === b.id && x.way === 'manor');
-  if (manor && (manor.basis === 'bound' || boundByLaw(s)) && !outcast) return;
+  if (manor && (manor.basis === 'bound' || (boundByLaw(s) && obeys(s, b, b.home))) && !outcast) return;
   const reaching = !!manor && c.drive > 0.3 && s.t - b.since >= 26;
   if (!outcast && !reaching && (c.pressNeed !== BY_HARM[0] || s.t - b.since < 26)) return;
   const here = prospect(s, L, c, b.home);

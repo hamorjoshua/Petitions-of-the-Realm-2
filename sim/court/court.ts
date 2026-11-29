@@ -864,6 +864,24 @@ export function statute(s: State, key: LawKey): string {
 export const rateOf = (s: State, k: number): number => (s.court?.policy.mode === 'cockpit' ? s.court.policy.dials.rates?.[k] ?? 1 : 1);
 /** Whether dealing off the assize is likely to be found out: strict bailiffs, or justices in eyre. */
 export const underWatch = (s: State): boolean => { const pol = s.court?.policy; return !!pol && pol.mode === 'cockpit' && !pol.weak && (pol.dials.bailiff === 'strict' || staffed(s.court, 'eyre')); };
+/** A household weighs its scruples against the risk of acting within the Crown's reach. */
+export function obeys(s: State, b: Body, cell: number): boolean {
+  const speaker = head(s, b) ?? (b.head >= 0 ? head(s, s.bodies[b.head]!) : undefined);
+  const scruple = speaker?.scruple ?? 1;
+  if (scruple >= 0.5) return true;
+  const c = s.court;
+  if (!c || c.policy.mode !== 'cockpit' || c.policy.weak) return false;
+  const distance = c.seat === undefined ? Infinity : dist(s.side, c.seat, cell);
+  const presence = 0.2 * (c.reach / 5) / (1 + distance / 3);
+  return scruple + presence + (underWatch(s) ? 0.2 : 0) >= 0.5;
+}
+
+/** Use the same legal test when planning a job and when carrying it out. */
+export function workBarred(s: State, b: Body, cell: number, recipe: typeof Rc[number]): boolean {
+  const luxury = !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted';
+  const forest = recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home);
+  return (luxury || forest) && obeys(s, b, cell);
+}
 /** The realm's measure: what a debt of one is reckoned at when paid. */
 export const measureOf = (s: State): number => { const m = s.court?.policy.mode === 'cockpit' ? s.court.policy.dials.measure : undefined; return m === 'lords' ? 1.1 : m === 'small' ? 0.9 : 1; };
 /** The dials as a new court finds them. */

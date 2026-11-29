@@ -4,7 +4,7 @@
 import { Kn, NK, NN, P } from '../tables.ts';
 import { askAhead, heads, welfare } from '../value.ts';
 import { around, bond, dist, grown, head, inheritTies, kinOf, leaves, living, rec, regard } from '../util.ts';
-import { statute } from '../court/court.ts';
+import { obeys, statute } from '../court/court.ts';
 import type { Body, Person, State } from '../types.ts';
 
 export function body(s: State, home: number): Body {
@@ -92,7 +92,8 @@ function band(s: State): void {
     if (group.length < P.bandOf) continue;
     // Sworn leagues may be forbidden, or allowed only where none of their houses is aggrieved against the Crown.
     const lg = statute(s, 'leagues');
-    if (lg === 'forbidden' || (lg === 'chartered' && group.some(g => leaves(s, g).some(id => (s.court?.grief[id] ?? 0) >= P.aggrieved)))) continue;
+    const prohibited = lg === 'forbidden' || (lg === 'chartered' && group.some(g => leaves(s, g).some(id => (s.court?.grief[id] ?? 0) >= P.aggrieved)));
+    if (prohibited && group.some(g => obeys(s, g, u.home))) continue;
     const c = body(s, u.home);
     c.parts = group.map(g => g.id);
     c.head = pickHead(s, c);
