@@ -1129,8 +1129,11 @@ function deliveryReport(d: Deliveries): string {
   if (!d.houses) return d.short ? 'No estate had enough surplus grain.' : 'No households below the food threshold.';
   return `Delivered ${d.grain.toFixed(1)} grain to ${d.houses} household${d.houses === 1 ? '' : 's'} on ${d.tallies.toFixed(1)} tallies.`;
 }
-function recordWork(k: Clerk, week: number, text: string): void {
-  k.reports = [...(k.reports ?? []).slice(-3), { week, text }];
+function deliveryHeadline(d: Deliveries): string | undefined {
+  return d.houses ? `Purveyance delivered ${d.grain.toFixed(1)} grain.` : undefined;
+}
+function recordWork(k: Clerk, week: number, text: string, headline?: string): void {
+  k.reports = [...(k.reports ?? []).slice(-3), { week, text, headline }];
 }
 function requisition(s: State, c: Court, cell: number, floor: number, deliveries: Deliveries): void {
     const here = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && b.home === cell);
@@ -1206,7 +1209,7 @@ function clerksWeek(s: State, c: Court): void {
         grieve(c, b.id, -P.harmPaid / 4);
         for (const h of houses) { const tie = s.ties[b.id]?.[h.id] ?? 0; if (tie < 0) { ties++; setTie(s, b.id, h.id, Math.min(0, tie + .05)); } }
       }
-      recordWork(k, s.t, grievances || ties ? `Cooled grievances in ${grievances} houses and eased ${ties} hostile ties.` : 'No local grievances or hostile ties.');
+      recordWork(k, s.t, grievances || ties ? `Cooled grievances in ${grievances} houses and eased ${ties} hostile ties.` : 'No local grievances or hostile ties.', grievances || ties ? 'Peace clerk eased local tensions.' : undefined);
     } else if (t.posture === 'visitation') {
       const rites = cells.filter(i => s.cells[i]!.interdict || (s.cells[i]!.shrine && !s.cells[i]!.shrine!.sanctioned)).length;
       const priests = houses.filter(b => b.rank === 'priest' && (head(s,b)?.stained ?? 0) > 0).length;
@@ -1217,7 +1220,7 @@ function clerksWeek(s: State, c: Court): void {
         else if (cl.shrine) cl.shrine.sanctioned = true;
       }
       for (const b of houses) { const h = head(s, b); if (h && b.rank === 'priest') h.stained *= .5; }
-      recordWork(k, s.t, rites || priests || wardens ? `Settled ${rites} sacred matters, tended ${priests} priests, checked ${wardens} wardens.` : 'No local sacred disputes or wardens.');
+      recordWork(k, s.t, rites || priests || wardens ? `Settled ${rites} sacred matters, tended ${priests} priests, checked ${wardens} wardens.` : 'No local sacred disputes or wardens.', rites || priests || wardens ? 'Visitation clerk completed a parley.' : undefined);
     } else {
       const deliveries = emptyDeliveries(), before = c.commissions?.length ?? 0;
       for (const i of cells) {
@@ -1229,7 +1232,8 @@ function clerksWeek(s: State, c: Court): void {
         const by = powerAt(s, i);
         if (by && !s.cells[i]!.works?.[work]) (c.commissions ??= []).push({ cell: i, work, by: by.id, due: s.t + P.commissionWait });
       }
-      recordWork(k, s.t, deliveryReport(deliveries) + ` Works commissioned: ${(c.commissions?.length ?? 0) - before}.`);
+      const works = (c.commissions?.length ?? 0) - before;
+      recordWork(k, s.t, deliveryReport(deliveries) + ` Works commissioned: ${works}.`, deliveryHeadline(deliveries) ?? (works ? 'Regional clerk commissioned local works.' : undefined));
     }
   }
   for (const k of pool) {
@@ -1237,24 +1241,24 @@ function clerksWeek(s: State, c: Court): void {
     switch (k.target.slot) {
       case 'eyre':
         tally(s, c, P.eyreCost / 26, 'the royal eyre');
-        recordWork(k, s.t, `Held the eyre on ${(P.eyreCost / 26).toFixed(1)} tallies.`);
+        recordWork(k, s.t, `Held the eyre on ${(P.eyreCost / 26).toFixed(1)} tallies.`, `Eyre issued ${(P.eyreCost / 26).toFixed(1)} tallies.`);
         break;
       case 'tallage': {
         const before = c.tallies ?? 0;
         collectTallage(s, c);
-        recordWork(k, s.t, before ? `Retired ${(before - (c.tallies ?? 0)).toFixed(1)} tallies from estate dues.` : 'No outstanding tallies.');
+        recordWork(k, s.t, before ? `Retired ${(before - (c.tallies ?? 0)).toFixed(1)} tallies from estate dues.` : 'No outstanding tallies.', before > (c.tallies ?? 0) ? `Tallage retired ${(before - (c.tallies ?? 0)).toFixed(1)} tallies.` : undefined);
         break;
       }
       case 'stay': {
         const sore = Object.keys(c.grief).filter(id => c.grief[Number(id)]! > 0);
         for (const id of sore) grieve(c, Number(id), -P.harmPaid / 8);
-        recordWork(k, s.t, `Maintained the stay. Grievances eased in ${sore.length} houses.`);
+        recordWork(k, s.t, `Maintained the stay. Grievances eased in ${sore.length} houses.`, sore.length ? 'Writ of Stay eased grievances.' : undefined);
         break;
       }
       case 'purveyance': {
         const deliveries = emptyDeliveries();
         for (const i of new Set(s.bodies.filter(b => b.alive && !b.rank).map(b => b.home))) requisition(s, c, i, P.dire, deliveries);
-        recordWork(k, s.t, deliveryReport(deliveries));
+        recordWork(k, s.t, deliveryReport(deliveries), deliveryHeadline(deliveries));
         break;
       }
     }
@@ -1488,7 +1492,7 @@ function policyWeek(s: State, c: Court): void {
       rec(s, 'judge', { b: X.id, q2: 1, way: 'the Crown’s share kept back, found out' });
     }
     const k = royalClerks(c).find(k => !k.transit && k.target.kind === 'slot' && k.target.slot === 'inquest');
-    if (k) recordWork(k, s.t, claims || shares ? `Exposed ${claims} false claims and hidden shares in ${shares} houses.` : 'No hidden shares or fabricated claims found.');
+    if (k) recordWork(k, s.t, claims || shares ? `Exposed ${claims} false claims and hidden shares in ${shares} houses.` : 'No hidden shares or fabricated claims found.', claims || shares ? 'Inquest uncovered concealed obligations.' : undefined);
   }
   note(s, c, 'store', storeOf(c) - st1, 'shares found hidden'); st1 = storeOf(c);
   // Solemn penance: interdicts lift sooner, stains fade, the fear of strangers and of heresy cools.
@@ -1496,7 +1500,7 @@ function policyWeek(s: State, c: Court): void {
     const k = royalClerks(c).find(k => !k.transit && k.target.kind === 'slot' && k.target.slot === 'penance')!;
     const interdicts = s.cells.filter(cl => cl.interdict > 0).length;
     const people = s.people.filter(p => p.alive && (p.stained > 0 || p.ban > 0)).length;
-    recordWork(k, s.t, `Shortened ${interdicts} interdicts. Eased stains or bans for ${people} people.`);
+    recordWork(k, s.t, `Shortened ${interdicts} interdicts. Eased stains or bans for ${people} people.`, interdicts || people ? 'Penance eased spiritual penalties.' : undefined);
     for (const cl of s.cells) if (cl.interdict > 0) cl.interdict = Math.max(0, cl.interdict - 2);
     for (const p of s.people) if (p.alive) { p.stained *= 0.9; p.ban *= 0.9; }
     for (const b of s.bodies) { if (b.lore.new) b.lore.new *= 0.85; for (const m of grown(s, b)) if (m.lore.new) m.lore.new *= 0.85; }

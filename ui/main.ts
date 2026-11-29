@@ -559,6 +559,7 @@ function doFlash(f: typeof flash): void {
 }
 const factionNeed = (hearths: number): number => Math.max(P.factionMin, Math.ceil(P.faction * hearths));
 let inspectingClerk = -1;
+let weekResult: { clerk: number; text: string } | undefined;
 let shires: number[] = [];
 let browsingShires = false;
 function strip(): string {
@@ -566,7 +567,7 @@ function strip(): string {
   const when = `Y${Math.floor(s.t / 52) + 1} · W${(s.t % 52) + 1} · ${seasonOf(s.t)}`;
   const speeds = `<div class="speeds">${([0, 1, 5, 20] as const).map(v => `<button data-speed="${v}" aria-pressed="${speed === v}" aria-label="${v ? v + ' times' : 'Pause'}">${v ? v + '×' : '❙❙'}</button>`).join('')}${speed === 0 ? '<i class="speed-divider" aria-hidden="true"></i><button data-week aria-label="Advance one week">+1w</button>' : ''}</div>`;
   const kpi = (label: string, value: string, frac: number, bad: boolean, gauge = ''): string => `<${gauge ? `button data-gauge="${gauge}" aria-expanded="${openGauge === gauge}"` : 'div'} class="kpi${gauge && flash[gauge as 'legitimacy'] ? ' flash-' + flash[gauge as 'legitimacy'] : ''}"><span class="label">${label}${gauge ? ' ' + trend(gauge as 'legitimacy') : ''}</span><span class="val">${value}</span><span class="bar"><i class="${bad ? 'bad' : ''}" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span></${gauge ? 'button' : 'div'}>`;
-  const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><span class="when">${when}${c?.policy.weak ? ' · <span class="bad">Crown weak</span>' : ''}</span>${speeds}</div>`;
+  const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><span class="when">${when}${c?.policy.weak ? ' · <span class="bad">Crown weak</span>' : ''}</span>${speeds}</div>${weekResult ? `<button class="week-result" data-clerk="${weekResult.clerk}" aria-label="${esc(weekResult.text)} Open work report">${esc(weekResult.text)} ›</button>` : ''}`;
   if (!c) return `<header class="strip">${tool}<div class="kpis">${kpi('Souls', String(s.people.filter(p => p.alive).length), 1, false)}${kpi('Houses', String(hs.length), 1, false)}</div></header>`;
   const sore = Object.values(c.grief).filter(g => g >= P.aggrieved).length, need = factionNeed(hs.length);
   const fmt = (n: number): string => Math.round(n).toLocaleString('en-GB'), wmax = writsMax(c), w = c.writs ?? wmax, tal = talliesNow();
@@ -769,7 +770,16 @@ function sheet(): string {
   const visits = residents.filter(b => c?.policy.powers?.[b.id]?.warden !== undefined || (b.rank === 'priest' && (head(s,b)?.stained ?? 0) > 0)).length;
   const conditions = { peace: grudges || feuds ? `${grudges} grievances${feuds ? ' · hostile ties' : ''}` : 'No grievances or feuds', commission: short ? `${short} short of food` : 'No food shortage', visitation: rites || visits ? `${rites} sacred matters · ${visits} visits` : 'No local disputes' };
   const inWant = l.some(b => cover(b.store, askAhead(s, b)).some((x, k) => NEEDS[k]!.harm >= 0.5 && x < P.short));
-  const dues = s.bonds.filter(bd => bd.about === 'yield' && bd.way === 'crown' && l.some(b => b.id === bd.a));
+  const hungry = l.filter(b => cover(b.store, askAhead(s,b))[BY_HARM[0]!]! < 1).length;
+  const aggrieved = l.filter(b => c && (c.grief[b.id] ?? 0) >= P.aggrieved).length;
+  const story = hungry ? `${hungry === 1 ? 'One household has' : hungry+' households have'} less than one week of food.`
+    : cell.interdict ? `An interdict is in force for ${cell.interdict} more weeks.`
+    : aggrieved ? `${aggrieved === 1 ? 'One household is' : aggrieved+' households are'} aggrieved.`
+    : inWant ? 'Households here are short of essential supplies.'
+    : cell.shrine && !cell.shrine.sanctioned ? 'The local shrine is awaiting recognition.'
+    : short ? `${short} nearby ${short === 1 ? 'household needs' : 'households need'} food.`
+    : l.length ? 'Households here have enough supplies for now.' : 'No households live on this tile.';
+  const detailsOpen = document.querySelector<HTMLDetailsElement>(`details[data-local-details="${i}"]`)?.open;
   const star = (key: string): string => `<button class="star" data-watch="${key}" aria-pressed="${watched.has(key)}" aria-label="${watched.has(key) ? 'Stop watching' : 'Watch'}">${watched.has(key) ? '★' : '☆'}</button>`;
   const souls = l.reduce((a, b) => a + b.members.filter(m => s.people[m]!.alive).length, 0), food = NEEDS.findIndex(n => n.harm >= 0.5);
   const weeks = l.length ? Math.min(...l.map(b => cover(b.store, askAhead(s, b))[food] ?? 0)) : -1;
@@ -778,15 +788,17 @@ function sheet(): string {
   const kpis = `<div class="pk"><span><b>${souls}</b> souls</span><span><b>${weeks < 0 ? '—' : weeks < 10 ? weeks.toFixed(1) + 'w' : Math.round(weeks) + 'w'}</b> food</span><span>${lordB ? esc(Cap(house(lordB.id)).replace(/ (of|at) [A-Z][a-z]+$/, '')) : 'Free'}</span><span>${status}</span></div>`;
   const live = c && mode === 'cockpit';
   return `<div class="sheet inspector"><div class="bar"><h3>${star(`c:${i}`)} ${esc(cellWords(i))}</h3><button class="x" data-cell="-1" aria-label="Close">✕</button></div>
-    ${kpis}${browsingShires && shires.length > 1 ? '<button class="alink" data-shire>Next shire →</button>' : ''}
+    <p class="local-story">${story}</p>${browsingShires && shires.length > 1 ? '<button class="alink" data-shire>Next shire →</button>' : ''}
     ${live ? `<span class="label">Regional clerk · ${clerkTravel(s,i)}w travel</span><div class="regional-sockets">${(['peace','commission','visitation'] as const).map(k => {
       const name = { peace: 'Keep the Peace', commission: 'Purveyance', visitation: 'Visitation' }[k];
       const occupant = posted?.target.kind === 'cell' && posted.target.posture === k ? posted : undefined;
       return `<div>${actionSocket(name, `data-posture="${k}"`, occupant, !posted && pool.some(freeClerk))}<span>${name}</span><small>${conditions[k]}</small></div>`;
-    }).join('')}</div>${workReport(posted)}<div class="alinks">${act('data-seat="1"', 'Royal Progress', whyNotSeat(s, i).replace(/^Here now$/, 'here'))}</div>
+    }).join('')}</div>${workReport(posted)}` : ''}
+    <details data-local-details="${i}" ${detailsOpen ? 'open' : ''}><summary>${live ? 'Households & local orders' : 'Household details'}</summary>${kpis}
+    ${live ? `<div class="alinks">${act('data-seat="1"', 'Royal Progress', whyNotSeat(s, i).replace(/^Here now$/, 'here'))}</div>
       <div class="alinks build"><span class="label">Commission${powerAt(s, i) ? ` of ${esc(Cap(house(powerAt(s, i)!.id)).replace(/ (of|at) [A-Z][a-z]+$/, ''))}` : ''}</span>${(['dike', 'granary', 'chapel', 'post'] as const).map(k => act(`data-commission="${k}"`, ({ dike: 'Dike', granary: 'Granary', chapel: 'Chapel', post: 'Watch' })[k], whyNotCommission(s, i, k))).join('')}</div>` : ''}
     ${l.length ? `<ul class="houses">${l.map(b => `<li>${star(`b:${b.id}`)}<span>${esc(Cap(house(b.id)))}</span><span class="soft">${b.members.filter(m => s.people[m]!.alive).length}</span>${c && (c.grief[b.id] ?? 0) >= P.aggrieved ? '<span class="bad">aggrieved</span>' : ''}${live && (b.rank === 'lord' || b.rank === 'priest' || top(s, b).id !== b.id) ? `<button class="alink" data-power="${b.rank ? b.id : top(s, b).id}">${b.rank ? 'Deal' : 'Body'}</button>` : ''}</li>`).join('')}</ul>` : ''}
-    ${cell.works?.granary ? `<p class="small soft">Granary: ${Math.round(cell.works.granary.reduce((a, q) => a + q, 0))} grain.</p>` : ''}</div>`;
+    ${cell.works?.granary ? `<p class="small soft">Granary: ${Math.round(cell.works.granary.reduce((a, q) => a + q, 0))} grain.</p>` : ''}</details></div>`;
 }
 function chronicleView(): string {
   const homes = new Set<number>([...watched].filter(k => k.startsWith('b:')).map(k => s.bodies[Number(k.slice(2))]?.home ?? -1));
@@ -841,10 +853,12 @@ function clerksDeck(): string {
   const pol = s.court!.policy;
   const can = (Object.keys(LAW_WORDS) as LawKey[]).filter(k => pol.lawSetAt[k] >= 0 && !pol.inscribed[k]);
   const pool = royalClerks(s.court!);
-  const effects: Record<RealmSlot, string> = { eyre: 'Raise reach & legitimacy', inquest: 'Expose hidden dues', tallage: 'Pay down royal tallies', stay: 'Suspend debt seizures', penance: 'Ease spiritual penalties', purveyance: 'Feed starving shires' };
+  const effects: Record<RealmSlot, string> = { eyre: `Gain reach & legitimacy · ${(P.eyreCost / 26).toFixed(1)} tallies/week`, inquest: 'Expose false claims · hidden dues breed grievance', tallage: 'Retire tallies · estates gain grievance', stay: 'Halt seizures · credit tightens', penance: 'Ease spiritual penalties · commits a clerk', purveyance: 'Feed starving shires · issue tallies' };
   return '<div class="office-board">' + (Object.keys(slots) as RealmSlot[]).map(slot => {
     const k = pool.find(k => k.target.kind === 'slot' && k.target.slot === slot);
-    return `<div class="office-space" title="${slots[slot][1]}"><div class="office-copy"><strong>${slots[slot][0]}</strong><small>${effects[slot]}</small><small>${k ? k.transit ? k.transit+'w until arrival' : 'In service' : '2w travel'}</small></div>${actionSocket(slots[slot][0], `data-slot="${slot}"`, k, pool.some(freeClerk))}</div>`;
+    const name = slots[slot][0];
+    return `<button class="office-space" ${k ? `data-report="${k.id}"` : `data-slot="${slot}"`} ${!k && !pool.some(freeClerk) ? 'disabled' : ''} aria-label="${k ? 'Inspect' : 'Staff'} ${name}. ${effects[slot]}. ${k ? k.transit ? k.transit+' weeks until arrival' : 'In service' : '2 weeks travel'}"><span class="office-copy"><strong>${name}</strong><small>${effects[slot]}</small>${!k ? '<small>2w travel</small>' : ''}</span><span class="office-piece"><span class="office-socket">${k ? piece(k) : ''}</span>${k?.transit ? `<small>${k.transit}w</small>` : ''}</span></button>`;
+
   }).join('') + `</div>${workReport(pool.find(k => k.id === inspectingClerk && k.target.kind === 'slot'))}<div class="inscribe-row"><label for="roll-law">Inscribe a law</label><select id="roll-law" ${can.length ? '' : 'disabled'}>${can.map(k => `<option value="${k}">${LAW_WORDS[k][0]}</option>`).join('') || '<option>No eligible laws</option>'}</select><button data-seal-law ${can.length ? '' : 'disabled'}>Inscribe</button></div>`;
 
 }
@@ -873,6 +887,7 @@ function powersDeck(): string {
 }
 
 function shell(): void {
+  weekResult = undefined;
   inspectingClerk = -1; browsingShires = false;
   savedCamera = undefined;
   const live = mode === 'cockpit';
@@ -1095,10 +1110,36 @@ app.addEventListener('click', e => {
   }
 }, true);
 
+function revealWorkReport(): void {
+  requestAnimationFrame(() => document.querySelector('.work-report')?.scrollIntoView({block: 'nearest'}));
+}
+
 function cockpitClick(b: HTMLButtonElement): boolean {
   const c = s?.court;
-  if (b.hasAttribute('data-week')) { if (speed === 0) { tickWeek(); paint(); } return true; }
-  if (b.dataset.report) { inspectingClerk = Number(b.dataset.report); paint(); return true; }
+  if (b.hasAttribute('data-week')) {
+    if (speed !== 0) return true;
+    const week = s.t;
+    const approaching = new Set(c ? royalClerks(c).filter(k => k.transit === 1).map(k => k.id) : []);
+    tickWeek();
+    weekResult = undefined;
+    const clerks = c ? royalClerks(c) : [];
+    // Prefer local outcomes over the recurring cost of holding an eyre.
+    const priority = (k: Clerk): number => k.target.kind === 'cell' ? 0 : k.target.kind === 'slot' && k.target.slot === 'eyre' ? 2 : 1;
+    for (const k of clerks.sort((a,b) => priority(a) - priority(b))) {
+      if (k.target.kind === 'idle' || k.transit) continue;
+      if (approaching.has(k.id)) {
+        const place = k.target.kind === 'cell' ? cellWords(k.target.cell) : slots[k.target.slot][0];
+        weekResult = { clerk: k.id, text: `Clerk ${k.id} arrived at ${place}.` };
+        break;
+      }
+      const report = k.reports?.at(-1);
+      if (report?.week === week && report.headline && !weekResult) weekResult = { clerk: k.id, text: report.headline };
+    }
+    paint();
+    if (picked >= 0) frameTile();
+    return true;
+  }
+  if (b.dataset.report) { inspectingClerk = Number(b.dataset.report); paint(); revealWorkReport(); return true; }
   if (b.hasAttribute('data-shire')) {
     if (shires.length) {
       const index = browsingShires ? shires.indexOf(picked) : -1;
@@ -1112,12 +1153,13 @@ function cockpitClick(b: HTMLButtonElement): boolean {
     const clerk = royalClerks(c).find(k => k.id === Number(b.dataset.clerk));
     if (clerk?.target.kind === 'cell') selectTile(clerk.target.cell);
     else { if (savedCamera) selectTile(-1); deck = 'clerks'; dockOpen = true; paint(); }
+    revealWorkReport();
     return true;
   }
   if (b.hasAttribute('data-seal-law')) {
     b.dataset.inscribe = document.querySelector<HTMLSelectElement>('#roll-law')?.value;
   }
-  if (b.dataset.speed !== undefined) { speed = Number(b.dataset.speed) as typeof speed; paint(); return true; }
+  if (b.dataset.speed !== undefined) { weekResult = undefined; speed = Number(b.dataset.speed) as typeof speed; paint(); return true; }
   if (b.dataset.gauge !== undefined) { openGauge = openGauge === b.dataset.gauge ? '' : (b.dataset.gauge as typeof openGauge); paint(); return true; }
   if (b.dataset.home) { save(); speed = 0; welcome(); return true; }
   if (b.dataset.watch) { const k = b.dataset.watch; if (watched.has(k)) watched.delete(k); else watched.add(k); paint(); return true; }
@@ -1161,6 +1203,7 @@ function cockpitClick(b: HTMLButtonElement): boolean {
   if (b.dataset.recall || b.dataset.slot || b.dataset.posture) {
     inspectingClerk = -1;
     const k = royalClerks(c).find(freeClerk);
+    if (Number(b.dataset.recall) === weekResult?.clerk) weekResult = undefined;
     if (b.dataset.recall) postClerk(s, Number(b.dataset.recall), { kind: 'idle' });
     else if (k && b.dataset.slot) postClerk(s, k.id, { kind: 'slot', slot: b.dataset.slot as RealmSlot });
     else if (k && picked >= 0) postClerk(s, k.id, { kind: 'cell', cell: picked, posture: b.dataset.posture as Posture });

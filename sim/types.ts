@@ -226,7 +226,7 @@ export interface Policy {
 export type RealmSlot = 'eyre' | 'inquest' | 'tallage' | 'stay' | 'penance' | 'purveyance';
 export type Posture = 'peace' | 'commission' | 'visitation';
 export type ClerkTarget = { kind: 'idle' } | { kind: 'slot'; slot: RealmSlot } | { kind: 'cell'; cell: number; posture: Posture };
-export interface Clerk { id: number; target: ClerkTarget; transit: number; reports?: { week: number; text: string }[] }
+export interface Clerk { id: number; target: ClerkTarget; transit: number; reports?: { week: number; text: string; headline?: string }[] }
 
 export interface Court {
   clerks?: Clerk[];
