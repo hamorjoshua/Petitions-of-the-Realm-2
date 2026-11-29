@@ -105,8 +105,8 @@ export function grow(s: State): void {
     }
     // Fertility removed by crops returns through the herds above. Surplus
     // fertility still dissipates, including where the herds have moved on.
-    // Soil mends toward its bed, and the bed follows the soil, slowly: a bad run heals, long wear does not.
-    const gap = c.soil0 - c.soil; c.soil += gap * P.soilMend; c.soil0 -= gap * P.broodRate;
+    // Worn soil does not mend of itself: only herds restore it. Soil dunged above its bed settles back.
+    if (c.soil > c.soil0) c.soil -= (c.soil - c.soil0) * P.soilMend;
     // The breeding stock follows what stands, slowly.
     for (let k = 0; k < NS; k++) c.brood![k] = c.brood![k]! + (c.stock[k]! - c.brood![k]!) * P.broodRate;
   }

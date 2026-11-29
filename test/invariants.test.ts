@@ -380,7 +380,7 @@ test('statute counters record enforcement, ignore a weak Crown and roll once per
   assert.deepEqual(p.statuteHits,{forest:2});
 });
 
-test('the land remembers, and the memory wears: worn soil drags its bed down, and a stripped stock grows back from its breeding stock', async () => {
+test('nothing replenishes itself: worn soil stays worn, and a stripped stock grows back from its breeding stock', async () => {
   const { grow } = await import('../sim/processes/grow.ts');
   const { P, St } = await import('../sim/tables.ts');
   const herd = St.findIndex(r => r.dung), shoal = St.findIndex(r => r.id === 'shoal');
@@ -392,12 +392,12 @@ test('the land remembers, and the memory wears: worn soil drags its bed down, an
     }
     const i = s.cells.findIndex(c => c.pot[shoal]! > 0), land = s.cells.findIndex(c => c.soil0 > 0.3);
     s.cells[land]!.soil = s.cells[land]!.soil0 * 0.5;
-    const before = s.cells[land]!.soil0, broodBefore = s.cells[i]!.brood![shoal]!;
+    const before = s.cells[land]!.soil, broodBefore = s.cells[i]!.brood![shoal]!;
     grow(s);
-    return [s.cells[land]!.soil0 - before, s.cells[i]!.stock[shoal]!, s.cells[i]!.brood![shoal]! - broodBefore];
+    return [s.cells[land]!.soil - before, s.cells[i]!.stock[shoal]!, s.cells[i]!.brood![shoal]! - broodBefore];
   };
   const [mend, fishBred, drift] = stripped(true), [, fishBare] = stripped(false);
-  assert.ok(mend < 0, 'soil kept worn wears its bed down');
+  assert.ok(mend <= 0, 'worn soil with no herds on it does not mend');
   assert.ok(fishBare > 0 && fishBare < fishBred, `a shoal whose breeding stock is gone comes back more slowly (${fishBare} against ${fishBred})`);
   assert.ok(Math.abs(fishBare / fishBred - P.seedFloor) < 0.05, 'at the floor rate');
   assert.ok(drift < 0 && drift > -St[shoal]!.thin * 2 * P.broodRate * 1.01, 'and the breeding stock follows what stands, slowly');
