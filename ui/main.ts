@@ -1463,8 +1463,10 @@ app.addEventListener('click', ev => {
   const b = (ev.target as HTMLElement).closest('button');
   if (!b) return;
   const seedOf = (): number => Math.max(1, Number((document.getElementById('seed') as HTMLInputElement | null)?.value) || 1);
-  if (b.id === 'small') return start(seedOf(), P.side, P.souls, 6);
-  if (b.id === 'full') return start(seedOf(), P.realmSide, P.realmSouls, 6);
+  // The Chancery begins at the founding: the land is whole, and what becomes of it happens on the player's watch.
+  const past = mode === 'cockpit' ? 0 : 6;
+  if (b.id === 'small') return start(seedOf(), P.side, P.souls, past);
+  if (b.id === 'full') return start(seedOf(), P.realmSide, P.realmSouls, past);
   if (b.id === 'again') return welcome();
   if (b.id === 'resume') return resume();
   if (b.dataset.mode) { mode = b.dataset.mode as Mode; document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String((x as HTMLElement).dataset.mode === mode))); return; }
