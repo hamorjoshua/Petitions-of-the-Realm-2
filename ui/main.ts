@@ -670,7 +670,7 @@ function charterBar(): string {
   return `<div class="charter-row"><strong>${cells.length ? cells.length+' tiles · '+esc(cellWords(cells[0]!)) : 'Draw a charter'}</strong><button data-charter="clear">Clear</button><button data-charter="cancel">Cancel</button></div>
     <div class="charter-kinds">${kinds.map(k => `<button data-ckind="${k}" aria-pressed="${charterKind===k}">${kindLabel(k)}</button>`).join('')}</div>
     <p>${charterHints[charterKind]}${owner ? ' '+esc(house(owner.id))+'.' : ''}</p>
-    <div class="charter-row"><small>${full ? 'Chancery limit reached' : needsOwner && cells.length && !owner ? 'No eligible holder' : 'Select 2–12 adjoining dry tiles'}</small><button class="seal" data-charter="seal" ${cells.length<2 || full || (needsOwner&&!owner) ? 'disabled':''}>Seal Charter</button></div>`;
+    <div class="charter-row"><small>${full ? 'Chancery limit reached' : needsOwner && cells.length && !owner ? 'No eligible holder' : 'Select 2–12 adjoining dry tiles'}</small><button class="charter-seal" data-charter="seal" ${cells.length<2 || full || (needsOwner&&!owner) ? 'disabled':''}>Seal Charter</button></div>`;
 }
 
 // Cancel shared edges, then follow oriented edges into closed rings (including holes).
@@ -850,7 +850,7 @@ function mapView(): string {
 /** The lens bar, and the key when asked for. */
 function lensBar(): string {
   const lenses = (['want', 'factions', 'sacred', 'jurisdiction', 'ecology'] as const).map(k => `<button data-lens="${k}" aria-pressed="${lens === k}">${({ want: 'Want', factions: 'Factions', sacred: 'Sacred', jurisdiction: 'Lords', ecology: 'Land' })[k]}</button>`).join('');
-  return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button>${mode === 'cockpit' ? `<button class="tlink" data-charter="toggle" aria-pressed="${drawing}">Charter</button>` : ''}</nav>${keyOpen ? `<p class="key small">${LEGEND[lens]}<br>${lensCycle[lens]}</p>` : ''}`;
+  return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button></nav>${keyOpen ? `<p class="key small">${LEGEND[lens]}<br>${lensCycle[lens]}</p>` : ''}`;
 }
 function sheet(): string {
   if (picked < 0 || view !== 'map') return '';
@@ -911,7 +911,10 @@ function chronicleView(): string {
 
 function lawsDeck(): string {
   const pol = s.court!.policy;
-  return (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
+  const charters = pol.designations ?? [], limit = charterLimit(s.court!);
+  const charterList = `<section class="laws-charters"><button class="charter-draw" data-charter="toggle">+ Draw a Charter (${charters.length}/${limit})</button>
+    ${charters.map(d => `<div class="charter-row"><span>${esc(d.name)}</span><button class="alink" data-charter="revoke" data-charter-id="${d.id}" aria-label="Revoke ${esc(d.name)}">Revoke</button></div>`).join('')}</section>`;
+  return charterList + (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
     const rows = STATUTES.filter(row => row.part === part), section = STATUTE_PARTS[part];
     const count = rows.filter(row => pol.lawSetAt[row.key] >= 0 && pol.laws[row.key] !== row.none).length;
     const open = document.querySelector<HTMLDetailsElement>(`details[data-part="${part}"]`)?.open;
@@ -1300,7 +1303,7 @@ function cockpitClick(b: HTMLButtonElement): boolean {
   if (c && b.dataset.ckind) { charterKind = b.dataset.ckind as DesignationKind; paint(); return true; }
   if (c && b.dataset.charter) {
     const action = b.dataset.charter;
-    const d = designationAt(s,picked);
+    const d = b.dataset.charterId === undefined ? designationAt(s,picked) : c.policy.designations?.find(x => x.id === Number(b.dataset.charterId));
     if (action === 'toggle' || action === 'cancel') {
       drawing = action === 'toggle' && !drawing;
       draftCells.clear(); dockOpen = false;

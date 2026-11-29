@@ -541,9 +541,12 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .charter-kinds button { flex:1; min-width:0 }
 #charter-bar p { font-size:12px; margin:5px 0 }
 #charter-bar button,.charter-banner button { min-height:32px }
-#charter-bar .seal { background:var(--ink); color:var(--panel) }
+#charter-bar .charter-seal { width:auto; height:34px; padding:0 14px; border-radius:4px; white-space:nowrap; flex-shrink:0; background:var(--ink); color:var(--panel) }
 #charter-bar button:disabled { opacity:.45 }
-.charter-kinds [aria-pressed=true],.lenstabs [data-charter][aria-pressed=true] { color:var(--woad); border-bottom:2px solid currentColor }
+.charter-kinds button[aria-pressed="true"] { color:#fff; background:var(--woad); border-color:var(--woad) }
+.laws-charters { border-bottom:1px solid var(--rule); padding-bottom:4px }
+.charter-draw { width:100%; min-height:44px; text-align:left; font-weight:600; color:var(--ink); background:transparent; border:0 }
+.laws-charters .charter-row { padding:4px 0; font-size:13px }
 .charter-banner { border-block:1px solid var(--rule); font-size:12px; padding:4px 0 }
 .drawing #legend { display:none }
 @media(max-width:440px){.lenstabs button { padding-inline:3px } .lenstabs { overflow-x:auto }}
