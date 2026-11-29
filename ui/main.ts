@@ -563,7 +563,7 @@ let browsingShires = false;
 function strip(): string {
   const c = s.court, hs = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length);
   const when = `Y${Math.floor(s.t / 52) + 1} · W${(s.t % 52) + 1} · ${seasonOf(s.t)}`;
-  const speeds = `<div class="speeds">${([0, 1, 5, 20] as const).map(v => `<button data-speed="${v}" aria-pressed="${speed === v}" aria-label="${v ? v + ' times' : 'Pause'}">${v ? v + '×' : '❙❙'}</button>`).join('')}${speed === 0 ? '<button data-week aria-label="Advance one week">+1w</button>' : ''}</div>`;
+  const speeds = `<div class="speeds">${([0, 1, 5, 20] as const).map(v => `<button data-speed="${v}" aria-pressed="${speed === v}" aria-label="${v ? v + ' times' : 'Pause'}">${v ? v + '×' : '❙❙'}</button>`).join('')}${speed === 0 ? '<i class="speed-divider" aria-hidden="true"></i><button data-week aria-label="Advance one week">+1w</button>' : ''}</div>`;
   const kpi = (label: string, value: string, frac: number, bad: boolean, gauge = ''): string => `<${gauge ? `button data-gauge="${gauge}" aria-expanded="${openGauge === gauge}"` : 'div'} class="kpi${gauge && flash[gauge as 'legitimacy'] ? ' flash-' + flash[gauge as 'legitimacy'] : ''}"><span class="label">${label}${gauge ? ' ' + trend(gauge as 'legitimacy') : ''}</span><span class="val">${value}</span><span class="bar"><i class="${bad ? 'bad' : ''}" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span></${gauge ? 'button' : 'div'}>`;
   const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><span class="when">${when}${c?.policy.weak ? ' · <span class="bad">Crown weak</span>' : ''}</span>${speeds}</div>`;
   if (!c) return `<header class="strip">${tool}<div class="kpis">${kpi('Souls', String(s.people.filter(p => p.alive).length), 1, false)}${kpi('Houses', String(hs.length), 1, false)}</div></header>`;
@@ -579,7 +579,7 @@ function strip(): string {
     ${kpi('Legitimacy', c.legitimacy.toFixed(1), c.legitimacy / 5, c.legitimacy <= 1.5, 'legitimacy')}
     ${kpi('Reach', c.reach.toFixed(1), c.reach / 5, c.reach <= 1.5, 'reach')}
 
-    ${kpi('Tallies / Factions', `${fmt(tal)} · ${sore}/${need}`, Math.max(tal / P.tallyLimit, sore / need), tal > P.tallyLimit || sore >= need, 'tallies')}${tray}</div>${openGauge ? breakdown(openGauge) : ''}</header>`;
+    ${kpi('Tallies / Factions', `<span class="${tal > 0 ? '' : 'soft'}">${fmt(tal)}</span> · <span class="${sore >= .8 * need ? 'bad' : ''}">${sore}/${need}</span>`, Math.max(tal / P.tallyLimit, sore / need), tal > P.tallyLimit || sore >= need, 'tallies')}${tray}</div>${openGauge ? breakdown(openGauge) : ''}</header>`;
 }
 
 /** The realm's dominant lord or body at each place, for borders and the jurisdiction lens. */
@@ -803,9 +803,9 @@ function lawsDeck(): string {
     const rows = STATUTES.filter(row => row.part === part);
     const count = rows.filter(row => pol.lawSetAt[row.key] >= 0).length;
     const open = document.querySelector<HTMLDetailsElement>(`details[data-part="${part}"]`)?.open;
-    return `<details class="statute-group" data-part="${part}" ${open ? 'open' : ''}><summary>${parts[part]} <small>${count} active</small></summary>` + rows.map(({key: k}) => {
+    return `<details class="statute-group" data-part="${part}" ${open ? 'open' : ''}><summary>${parts[part]} <small class="${count ? 'has-active' : ''}">${count} active</small></summary>` + rows.map(({key: k}) => {
     const [name, opts] = LAW_WORDS[k], set = (pol.lawSetAt[k] ?? -1) >= 0, warm = set && s.t - pol.lawSetAt[k] < 52;
-    return `<div class="law row" title="${esc(LAW_HINT[k])}"><div class="lname"><strong>${name}</strong>${pol.inscribed[k] ? ' <span class="gilt" title="On the roll">◉</span>' : ''}${warm ? ' <span class="dot" title="Laid down within the year: changing it now is caprice"></span>' : ''}<span class="small soft">${!set ? 'not laid down' : k === 'forest' ? `${s.cells.filter((_x, i) => clearingBarred(s, i, -1)).length} places closed to clearing` : `${pol.lawHits[k]} settled`}</span></div>
+    return `<div class="law row" title="${esc(LAW_HINT[k])}"><div class="lname"><strong>${name}</strong>${pol.inscribed[k] ? ' <span class="gilt" title="On the roll">◉</span>' : ''}${warm ? ' <span class="dot" title="Laid down within the year: changing it now is caprice"></span>' : ''}<span class="small soft">${!set ? 'not laid down' : opts.find(([v]) => v === pol.laws[k])?.[1] ?? pol.laws[k]}</span></div>
       <div class="small soft hint">${esc(LAW_HINT[k])}</div>
       <div class="seg">${opts.map(([v, t]) => `<button data-law="${k}:${v}" aria-pressed="${set && pol.laws[k] === v}">${t}</button>`).join('')}</div></div>`;
     }).join('') + '</details>';
@@ -824,7 +824,7 @@ function dialsDeck(): string {
     ${pick('titheCeiling', String(d.titheCeiling), [['0', '0%'], ['0.05', '5%'], ['0.1', '10%'], ['0.15', '15%']], 'Tithe Ceiling', 'Caps the parish share at the next harvest. Cutting below the customary tenth angers priests.')}
     ${pick('sanctuaryTerm', String(d.sanctuaryTerm), [['0', 'None'], ['6', '6w (40 days)'], ['13', '13w'], ['-1', 'Indefinite']], 'Sanctuary Term', 'Checked at the next attempt to use force. Time runs from the first claim on that ground.')}
     ${pick('tallageWeight', String(d.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Tallage / Purveyance Weight', 'Applies at the next staffed collection or requisition. Heavier levies stir greater grievances.')}
-    <div class="label">Schedule of assized rates</div><p class="small soft">New dealings use these rates immediately. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
+    <div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates immediately. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
     ${groups.map(([g, ids]) => `<div class="label">${g}</div>${ids.map(row).join('')}`).join('')}`;
 }
 function workReport(k: Clerk | undefined): string {
@@ -843,7 +843,7 @@ function clerksDeck(): string {
   const effects: Record<RealmSlot, string> = { eyre: 'Raise reach & legitimacy', inquest: 'Expose hidden dues', tallage: 'Pay down royal tallies', stay: 'Suspend debt seizures', penance: 'Ease spiritual penalties', purveyance: 'Feed starving shires' };
   return '<div class="office-board">' + (Object.keys(slots) as RealmSlot[]).map(slot => {
     const k = pool.find(k => k.target.kind === 'slot' && k.target.slot === slot);
-    return `<div class="office-space" title="${slots[slot][1]}"><strong>${slots[slot][0]}</strong><small>${effects[slot]}</small><small>${k ? k.transit ? k.transit+'w until arrival' : 'In service' : '2w travel'}</small>${actionSocket(slots[slot][0], `data-slot="${slot}"`, k, pool.some(freeClerk))}</div>`;
+    return `<div class="office-space" title="${slots[slot][1]}"><div class="office-copy"><strong>${slots[slot][0]}</strong><small>${effects[slot]}</small><small>${k ? k.transit ? k.transit+'w until arrival' : 'In service' : '2w travel'}</small></div>${actionSocket(slots[slot][0], `data-slot="${slot}"`, k, pool.some(freeClerk))}</div>`;
   }).join('') + `</div>${workReport(pool.find(k => k.id === inspectingClerk && k.target.kind === 'slot'))}<div class="inscribe-row"><label for="roll-law">Inscribe a law</label><select id="roll-law" ${can.length ? '' : 'disabled'}>${can.map(k => `<option value="${k}">${LAW_WORDS[k][0]}</option>`).join('') || '<option>No eligible laws</option>'}</select><button data-seal-law ${can.length ? '' : 'disabled'}>Inscribe</button></div>`;
 
 }
@@ -864,9 +864,9 @@ function powersDeck(): string {
     const kind = B.rank === 'lord' ? 'lord' : B.rank === 'priest' ? 'parish' : 'body of houses';
     const flags = [p.warden !== undefined ? `<span class="${p.defiant ? 'bad' : 'gilt'}">${p.defiant ? 'Defiant warden' : 'Warden'}</span>` : '', (p.charter ?? -1) > s.t ? `<span class="gilt">Chartered, ${Math.ceil((p.charter! - s.t) / 52)}y left</span>` : '', (p.hostage ?? -1) > s.t ? `<span>Hostage held, ${p.hostage! - s.t}w</span>` : '', sore ? `<span class="bad">${sore} aggrieved</span>` : ''].filter(Boolean).join(' · ');
     const church = B.rank === 'priest' ? 'Back the parish against its lord' : B.rank === 'lord' ? 'Let him tax a shrine' : '';
-    return `<div class="power${B.id === focusPower ? ' focus' : ''}"><div class="lname"><strong><button class="link" data-goto="${B.home}">${esc(powerName(B.id))}</button></strong><span class="small soft">${kind}, ${under.length === 1 ? 'one house' : `${under.length} houses`}</span></div>
-      ${flags ? `<div class="small">${flags}</div>` : ''}
-      ${p.warden !== undefined ? `<div class="small soft">Ambition</div><progress class="amb${p.defiant ? ' over' : ''}" max="1" value="${Math.min(1, p.ambition ?? 0)}"></progress>` : ''}
+    return `<div class="power${B.id === focusPower ? ' focus' : ''}"><div class="lname"><strong><button class="power-jump" data-goto="${B.home}">${esc(powerName(B.id))} <span aria-hidden="true">→</span></button></strong><span class="small soft">${kind} · ${under.length === 1 ? 'one house' : `${under.length} houses`}</span></div>
+      ${flags ? `<div class="power-status small"><span>${flags}</span>` : ''}
+      ${p.warden !== undefined ? `<progress aria-label="Warden ambition" title="Warden ambition" class="amb${p.defiant ? ' over' : ''}" max="1" value="${Math.min(1, p.ambition ?? 0)}"></progress>` : ''}${flags ? '</div>' : ''}
       <div class="orders">${B.rank === 'lord' ? (p.warden === undefined ? act(B.id, 'warden', 'Appoint warden') : act(B.id, 'revoke', 'Revoke the wardenship')) : ''}${(p.charter ?? -1) > s.t ? act(B.id, 'uncharter', 'Revoke the charter') : act(B.id, 'charter', 'Grant a charter')}${church ? act(B.id, 'church', church) : ''}${act(B.id, 'hostage', 'Demand a hostage')}</div></div>`;
   }).join('');
 }
