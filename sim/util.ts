@@ -1,5 +1,6 @@
 // Helpers shared by the processes. None of them knows a row by name.
 
+import { designationAt } from './regions.ts';
 import { clamp } from './math.ts';
 import { P } from './tables.ts';
 import type { Body, Bond, Person, Rec, State } from './types.ts';
@@ -114,7 +115,8 @@ export function might(s: State, kin: Map<number, Set<number>>, b: Body, against:
 }
 
 /** A taking that is opposed. Returns the share the taker carries off; both sides are hurt by the other's might. */
-export function struggle(s: State, kin: Map<number, Set<number>>, taker: Body, holder: Body, at: number, intent = 'gain'): number {
+export function struggle(s: State, kin: Map<number, Set<number>>, taker: Body, holder: Body, at: number, intent = 'gain', cell = holder.home): number {
+  if (designationAt(s,cell)?.kind === 'glebe') return 0;
   const mT = might(s, kin, taker, holder.id), mH = might(s, kin, holder, taker.id);
   const p = mT + mH > 0 ? mT / (mT + mH) : 0.5;
   for (const x of grown(s, holder)) { x.wear += P.blow * p; x.blow = at; x.blowAt = s.t; x.blowBy = taker.id; x.blowIntent = intent; }

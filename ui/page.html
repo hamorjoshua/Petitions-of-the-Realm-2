@@ -519,5 +519,33 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .rate-slider::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: -7px; border-radius: 50%; border: 2px solid var(--panel); background: var(--ink); }
 .rate-slider::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--panel); background: var(--ink); }
 .rate-slider:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+
+.designations { pointer-events:none }
+.frame { color:var(--ink) }
+.frame.forest { color:var(--green) }
+.frame.liberty { color:var(--blue,var(--woad)) }
+.frame.glebe { color:var(--amber) }
+.frame.pale,.frame.defiant { color:var(--red) }
+.frame > path,.draft-shape,.expand-dot { fill:none; stroke:currentColor; stroke-width:2px; vector-effect:non-scaling-stroke; stroke-linejoin:round }
+.frame.march > path { stroke-width:2.25px }
+.frame.pale > path { stroke-dasharray:4 2 }
+.frame > path.inset { stroke-width:.75px; stroke-dasharray:2 2 }
+.frame.glebe > path.inset { stroke-dasharray:none }
+.frame text { font:italic .16px Georgia,serif; fill:currentColor }
+.draft-shape { fill:var(--woad); fill-opacity:.14; stroke:var(--woad); stroke-width:1.5px; stroke-dasharray:4 2 }
+.expand-dot { stroke:var(--woad); stroke-width:1px }
+#charter-bar:empty,.drawing .dock .tabs,.drawing #deck { display:none }
+#charter-bar { padding:6px 12px; background:var(--panel); color:var(--ink) }
+.charter-row,.charter-kinds,.charter-banner { display:flex; align-items:center; gap:6px }
+.charter-row>:first-child,.charter-banner strong { margin-right:auto }
+.charter-kinds button { flex:1; min-width:0 }
+#charter-bar p { font-size:12px; margin:5px 0 }
+#charter-bar button,.charter-banner button { min-height:32px }
+#charter-bar .seal { background:var(--ink); color:var(--panel) }
+#charter-bar button:disabled { opacity:.45 }
+.charter-kinds [aria-pressed=true],.lenstabs [data-charter][aria-pressed=true] { color:var(--woad); border-bottom:2px solid currentColor }
+.charter-banner { border-block:1px solid var(--rule); font-size:12px; padding:4px 0 }
+.drawing #legend { display:none }
+@media(max-width:440px){.lenstabs button { padding-inline:3px } .lenstabs { overflow-x:auto }}
 </style>
 <div id="app"></div>

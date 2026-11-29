@@ -1,6 +1,7 @@
 // Move. Things cross from one place to the next when the difference is worth the cost:
 // water runs downhill, and a body that chose to go, goes.
 
+import { acrossPale } from '../regions.ts';
 import { Kn, NK, NS, P, St } from '../tables.ts';
 import { hearthIndex, holdsByCell, near, rec } from '../util.ts';
 import { bear } from './grow.ts';
@@ -75,7 +76,7 @@ export function move(prev: State, s: State): void {
   }
 
   for (const b of s.bodies) {
-    if (!b.alive || b.goto < 0 || b.goto === b.home) { b.goto = -1; continue; }
+    if (!b.alive || b.goto < 0 || b.goto === b.home || acrossPale(s,b.home,b.goto)) { b.goto = -1; continue; }
     let left = 0;
     for (let k = 0; k < NK; k++) if (Kn[k]!.fixed && b.store[k]! > 0) { left += b.store[k]!; b.store[k] = 0; }
     rec(s, 'move', { a: b.id, cell: b.goto, q: left, q2: b.home });

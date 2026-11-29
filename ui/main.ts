@@ -11,7 +11,9 @@ import { BY_HARM, KINDS, NEEDS, P, RECIPES, St, TOIL } from '../sim/tables.ts';
 import { grown, head, top } from '../sim/util.ts';
 import { Readers, wayWords } from '../readers/readers.ts';
 import { placeName } from '../readers/names.ts';
-import { route } from '../sim/processes/move.ts';
+import { boardWater, connected, designationAt, neighbors } from '../sim/regions.ts';
+import { sealDesignation, revokeDesignation, inscribeDesignation, charterLimit, charterHolder } from '../sim/court/court.ts';
+import type { DesignationKind } from '../sim/types.ts';
 import type { Body, Bond, Dials, LawKey, Mode, Petition, PowerAct, State, WorkKey } from '../sim/types.ts';
 
 const app = document.getElementById('app')!;
@@ -466,7 +468,7 @@ let view: 'map' | 'chronicle' = 'map', deck: 'laws' | 'dials' | 'powers' | 'cler
 /** Whether the dock's half-sheet is up, and whether the map key is showing. */
 let dockOpen = false, keyOpen = false;
 /** Where the river runs from each place, worked out once per realm. */
-let lowOf: number[] = [], lowFor = '';
+
 let focusPower = -1;
 let picked = -1, majorOnly = false;
 /** The gauges a season back, for the arrows; which gauge's breakdown is open; which gauges are flashing, until when. */
@@ -642,29 +644,118 @@ const tilePatterns = [
   pattern('lord-2', .16, horizontal, '#30372e', 45), pattern('lord-3', .18, dots),
   pattern('lord-4', .2, '<path d="M0 .15l.1-.1.1.1" fill="none"/>'), pattern('lord-5', .19, cross),
 ].join('');
+let drawing = false, charterKind: DesignationKind = 'forest', pinched = false;
+let draftCells = new Set<number>(), dragStart = -1;
+let wetBoard = new Set<number>();
+const charterHints = {
+  forest: 'Protect the watershed · local houses gain grievance.',
+  liberty: 'Free trade and tax relief · neighboring lords gain grievance.',
+  march: 'Gain reach and quiet feuds · the lord gains ambition.',
+  glebe: 'Win parish support · debt seizures stop here.',
+  pale: 'Close trade and migration · grievance rises and reach falls.'
+};
+const kinds = Object.keys(charterHints) as DesignationKind[];
+const kindLabel = (k: DesignationKind): string => k[0]!.toUpperCase()+k.slice(1);
+
+function charterBar(): string {
+  const cells = [...draftCells], c = s.court!;
+  const full = (c.policy.designations?.length ?? 0) >= charterLimit(c);
+  const owner = charterHolder(s,charterKind,cells);
+  const needsOwner = charterKind === 'march' || charterKind === 'glebe';
+  return `<div class="charter-row"><strong>${cells.length ? cells.length+' tiles · '+esc(cellWords(cells[0]!)) : 'Draw a charter'}</strong><button data-charter="clear">Clear</button><button data-charter="cancel">Cancel</button></div>
+    <div class="charter-kinds">${kinds.map(k => `<button data-ckind="${k}" aria-pressed="${charterKind===k}">${kindLabel(k)}</button>`).join('')}</div>
+    <p>${charterHints[charterKind]}${owner ? ' '+esc(house(owner.id))+'.' : ''}</p>
+    <div class="charter-row"><small>${full ? 'Chancery limit reached' : needsOwner && cells.length && !owner ? 'No eligible holder' : 'Select 2–12 adjoining dry tiles'}</small><button class="seal" data-charter="seal" ${cells.length<2 || full || (needsOwner&&!owner) ? 'disabled':''}>Seal Charter</button></div>`;
+}
+
+// Cancel shared edges, then follow oriented edges into closed rings (including holes).
+function perimeter(cells: number[], inset = 0): string {
+  const stride = s.side+1, edges = new Map<number,Set<number>>();
+  const edge = (a: number,b: number): void => {
+    if (edges.get(b)?.delete(a)) { if (!edges.get(b)!.size) edges.delete(b); return; }
+    if (!edges.has(a)) edges.set(a,new Set());
+    edges.get(a)!.add(b);
+  };
+  for (const i of cells) {
+    const a = i%s.side + Math.floor(i/s.side)*stride;
+    edge(a,a+1); edge(a+1,a+1+stride); edge(a+1+stride,a+stride); edge(a+stride,a);
+  }
+  let path = '';
+  while (edges.size) {
+    const first = edges.keys().next().value!, ring: number[] = [];
+    let a = first;
+    do {
+      ring.push(a);
+      const exits = edges.get(a)!, b = exits.values().next().value!;
+      exits.delete(b); if (!exits.size) edges.delete(a);
+      a = b;
+    } while (a !== first);
+    for (const [k,v] of ring.entries()) {
+      const prev = ring[(k+ring.length-1)%ring.length]!, next = ring[(k+1)%ring.length]!;
+      const x = v%stride, y = Math.floor(v/stride);
+      const dx = Math.sign(Math.floor(prev/stride)-Math.floor(next/stride));
+      const dy = Math.sign(next%stride-prev%stride);
+      path += (k ? 'L' : 'M')+(x+dx*inset)+' '+(y+dy*inset);
+    }
+    path += 'Z';
+  }
+  return path;
+}
+
+function charterFrames(): string {
+  return (s.court?.policy.designations ?? []).map(d => {
+    const shape = perimeter(d.cells), i = Math.min(...d.cells), defiant = d.kind==='march' && s.court?.policy.powers?.[d.holder]?.defiant;
+    return `<g class="frame ${d.kind} ${defiant?'defiant':''}"><path d="${shape}"/>${['forest','glebe'].includes(d.kind) ? `<path class="inset" d="${perimeter(d.cells,.052)}"/>` : ''}${zoom>=1.5 || lens==='ecology' || lens==='jurisdiction' ? `<text x="${i%s.side+.09}" y="${Math.floor(i/s.side)+.25}">${kindLabel(d.kind)}</text>` : ''}</g>`;
+  }).join('');
+}
+
+function expandable(i: number): boolean {
+  return i>=0 && !wetBoard.has(i) && !designationAt(s,i) && !draftCells.has(i) && draftCells.size<12 &&
+    (!draftCells.size || neighbors(s.side,i).some(j => draftCells.has(j)));
+}
+function draftPreview(): string {
+  if (!drawing || !draftCells.size) return '';
+  const cells = [...draftCells], next = new Set(cells.flatMap(i => neighbors(s.side,i)).filter(expandable));
+  return `<path class="draft-shape" d="${perimeter(cells)}"/>`+[...next].map(i => `<path class="expand-dot" d="M${i%s.side+.38} ${Math.floor(i/s.side)+.5}h.24m-.12 -.12v.24"/>`).join('');
+}
+function paintCell(i: number, toggle: boolean): void {
+  if (expandable(i)) draftCells.add(i);
+  else if (toggle && draftCells.has(i)) {
+    const rest = [...draftCells].filter(j => j!==i);
+    if (!connected(s.side,rest)) {
+      document.querySelector(`rect[data-cell="${i}"]`)?.animate([{opacity:.25},{opacity:1}],{duration:220});
+      return;
+    }
+    draftCells = new Set(rest);
+  } else return;
+  const layer = document.getElementById('draft-preview');
+  if (layer) layer.innerHTML = draftPreview();
+  swap('charter-bar',charterBar());
+}
+function pointerCell(x: number,y: number): number {
+  const svg = document.querySelector<SVGSVGElement>('.map svg'), matrix = svg?.getScreenCTM();
+  if (!svg || !matrix) return -1;
+  const p = new DOMPoint(x,y).matrixTransform(matrix.inverse()), col = Math.floor(p.x), row = Math.floor(p.y);
+  return col>=0 && row>=0 && col<s.side && row<s.side ? row*s.side+col : -1;
+}
+
 function mapView(): string {
   const hs = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length), at = new Map<number, Body[]>();
   for (const b of hs) { const l = at.get(b.home); if (l) l.push(b); else at.set(b.home, [b]); }
   const ranked = new Map<number, Body>();
   for (const b of s.bodies) if (b.alive && b.rank && !ranked.has(b.home)) ranked.set(b.home, b);
   const c = s.court, N = s.side;
-  if (lowFor !== `${s.seed}:${s.side}`) { lowOf = route(s, () => 1).low; lowFor = `${s.seed}:${s.side}`; }
+
   const xy = (i: number): [number, number] => [i % N, Math.floor(i / N)];
   // The four neighbours the realm itself reckons with: the map draws no adjacency the simulation does not have.
   const nbrs = (i: number): number[] => { const [x, y] = xy(i), out: number[] = []; if (x > 0) out.push(i - 1); if (x < N - 1) out.push(i + 1); if (y > 0) out.push(i - N); if (y < N - 1) out.push(i + N); return out; };
   const highs = s.cells.map(x => x.high), hsort = highs.slice().sort((a, b) => a - b);
   const q = (p: number): number => hsort[Math.floor(p * (hsort.length - 1))]!;
   const seat = c?.seat ?? s.bodies.find(b => b.alive && b.rank === 'bailiff')?.home ?? Math.floor(s.cells.length / 2);
-  const held = (i: number): boolean => (at.get(i)?.length ?? 0) > 0 || ranked.has(i) || i === seat || !!c?.clerks?.some(k => k.target.kind === 'cell' && k.target.cell === i) || !!s.cells[i]!.works || !!s.cells[i]!.shrine;
-  const ring = (i: number): number => { const [x, y] = xy(i); return Math.min(x, y, N - 1 - x, N - 1 - y); };
-  const wet = new Set<number>();
-  for (let i = 0; i < s.cells.length; i++) if (ring(i) === 0 && !held(i)) wet.add(i);
-  for (let i = 0; i < s.cells.length; i++) if (ring(i) === 1 && !held(i) && highs[i]! <= q(0.12) && nbrs(i).some(j => wet.has(j))) wet.add(i);
-  const basins = s.cells.map((_x, i) => i).filter(i => ring(i) >= 2 && !held(i) && (lowOf[i] ?? 0) < 0).sort((a, b) => highs[a]! - highs[b]! || a - b);
-  for (const i of basins.slice(0, 3)) wet.add(i);
-  const water = (i: number): boolean => wet.has(i);
+  wetBoard = boardWater(s);
+  const water = (i: number): boolean => wetBoard.has(i);
   // Lordships: each dry square belongs to the lordship of the nearest settled square within two steps, if it has one.
-  const land = s.cells.map((_x, i) => { if (water(i)) return -2; let best = -1, bd = 9; for (const k of at.keys()) { const [kx, ky] = xy(k), [ix, iy] = xy(i), d = Math.abs(kx - ix) + Math.abs(ky - iy); if (d <= 2 && (d < bd || (d === bd && k < best))) { bd = d; best = k; } } return best < 0 ? -1 : lordAt(at, best); });
+  const land = s.cells.map((_x, i) => { if (water(i)) return -2; const d = designationAt(s,i); if (d?.kind === 'march') return d.holder; let best = -1, bd = 9; for (const k of at.keys()) { const [kx, ky] = xy(k), [ix, iy] = xy(i), d = Math.abs(kx - ix) + Math.abs(ky - iy); if (d <= 2 && (d < bd || (d === bd && k < best))) { bd = d; best = k; } } return best < 0 ? -1 : lordAt(at, best); });
   const lensOf = (i: number): [number, string] => {
     const cell = s.cells[i]!, l = at.get(i) ?? [];
     if (lens === 'ecology') { const worn = Math.max(0, 1 - cell.soil / Math.max(0.01, cell.soil0)); return [Math.min(1, worn * 2.5 + Math.min(0.5, cell.flood * 2) + Math.min(0.3, cell.cleared / 200)), 'var(--green)']; }
@@ -749,12 +840,12 @@ function mapView(): string {
   return `<div class="map-viewport"><div class="map${liftedTile ? ' focused' : ''}" style="transform:translate(${panX}px,${panY}px) scale(${zoom})"><svg viewBox="${-PAD} ${-PAD} ${N + 2 * PAD} ${N + 2 * PAD}" preserveAspectRatio="xMidYMid meet">
     <defs>${tilePatterns}</defs>
     <g class="regions">${regions}</g><path class="tile-borders borders" d="${borders.join('')}"/>
-    ${socket}<g class="tokens">${marks.join('')}</g>${liftedTile ? `<g class="lifted" style="transform-origin:${picked % N + .5}px ${Math.floor(picked / N) + .5}px">${liftedTile}<g class="tokens">${liftedMark}</g></g>` : ''}</svg></div></div>`;
+    <g class="designations">${charterFrames()}<g id="draft-preview">${draftPreview()}</g></g>${socket}<g class="tokens">${marks.join('')}</g>${liftedTile ? `<g class="lifted" style="transform-origin:${picked % N + .5}px ${Math.floor(picked / N) + .5}px">${liftedTile}<g class="tokens">${liftedMark}</g></g>` : ''}</svg></div></div>`;
 }
 /** The lens bar, and the key when asked for. */
 function lensBar(): string {
   const lenses = (['want', 'factions', 'sacred', 'jurisdiction', 'ecology'] as const).map(k => `<button data-lens="${k}" aria-pressed="${lens === k}">${({ want: 'Want', factions: 'Factions', sacred: 'Sacred', jurisdiction: 'Lords', ecology: 'Land' })[k]}</button>`).join('');
-  return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button></nav>${keyOpen ? `<p class="key small">${LEGEND[lens]} ${GLYPHS}</p>` : ''}`;
+  return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button>${mode === 'cockpit' ? `<button class="tlink" data-charter="toggle" aria-pressed="${drawing}">Charter</button>` : ''}</nav>${keyOpen ? `<p class="key small">${LEGEND[lens]} ${GLYPHS}</p>` : ''}`;
 }
 function sheet(): string {
   if (picked < 0 || view !== 'map') return '';
@@ -788,7 +879,9 @@ function sheet(): string {
   const status = cell.interdict > 0 ? '<span class="bad">Interdict</span>' : c && l.some(b => (c.grief[b.id] ?? 0) >= P.aggrieved) ? '<span class="bad">Aggrieved</span>' : inWant ? '<span class="bad">In want</span>' : l.length ? 'Quiet' : 'Empty';
   const kpis = `<div class="pk"><span><b>${souls}</b> souls</span><span><b>${weeks < 0 ? '—' : weeks < 10 ? weeks.toFixed(1) + 'w' : Math.round(weeks) + 'w'}</b> food</span><span>${lordB ? esc(Cap(house(lordB.id)).replace(/ (of|at) [A-Z][a-z]+$/, '')) : 'Free'}</span><span>${status}</span></div>`;
   const live = c && mode === 'cockpit';
+  const charter = designationAt(s,i);
   return `<div class="sheet inspector"><div class="bar"><h3>${star(`c:${i}`)} ${esc(cellWords(i))}</h3><button class="x" data-cell="-1" aria-label="Close">✕</button></div>
+    ${charter ? `<div class="charter-banner"><strong>${esc(charter.name)} · ${charter.cells.length} tiles</strong>${charter.inscribed ? 'On the Roll' : '<button data-charter="inscribe">Inscribe</button>'}<button data-charter="revoke">Revoke</button></div>` : ''}
     <p class="local-story">${story}</p>${browsingShires && shires.length > 1 ? '<button class="alink" data-shire>Next shire →</button>' : ''}
     ${live ? `<span class="label">Regional clerk · ${clerkTravel(s,i)}w travel</span><div class="regional-sockets">${(['peace','commission','visitation'] as const).map(k => {
       const name = { peace: 'Keep the Peace', commission: 'Purveyance', visitation: 'Visitation' }[k];
@@ -926,13 +1019,14 @@ function shell(): void {
   savedCamera = undefined;
   const live = mode === 'cockpit';
   document.body.classList.add('cockpit-on');
+  drawing = false; draftCells.clear();
   if (!live) deck = 'chronicle';
   const tabs = live ? (['clerks', 'laws', 'dials', 'powers', 'chronicle'] as const) : (['chronicle'] as const);
   app.innerHTML = `<div class="cockpit full"><main class="view map-host" id="view"></main>
     <div class="hud-top"><div id="strip"></div><div id="lensbar"></div></div>
     <div id="sheet"></div>
     <div id="legend"></div>
-    <footer class="dock"><div class="half" id="deck"></div><nav class="tabs">${tabs.map(d => `<button data-deck="${d}" aria-pressed="${dockOpen && deck === d}">${({ laws: 'Laws', dials: 'Assize', powers: 'Powers', clerks: 'Offices', chronicle: 'Chronicle' })[d]}</button>`).join('')}</nav></footer></div>`;
+    <footer class="dock"><div id="charter-bar"></div><div class="half" id="deck"></div><nav class="tabs">${tabs.map(d => `<button data-deck="${d}" aria-pressed="${dockOpen && deck === d}">${({ laws: 'Laws', dials: 'Assize', powers: 'Powers', clerks: 'Offices', chronicle: 'Chronicle' })[d]}</button>`).join('')}</nav></footer></div>`;
   zoom = 1; panX = 0; panY = 0;
   paint();
 }
@@ -970,6 +1064,8 @@ function paint(): void {
   if (cockpit && s) cockpit.dataset.season = seasonOf(s.t);
   document.querySelectorAll<HTMLButtonElement>('[data-deck]').forEach(b => b.setAttribute('aria-pressed', String(dockOpen && b.dataset.deck === deck)));
   document.querySelector('.dock')?.classList.toggle('open', dockOpen);
+  cockpit?.classList.toggle('drawing',drawing);
+  swap('charter-bar',drawing ? charterBar() : '');
   swap('strip', strip());
   swap('lensbar', lensBar());
   swap('legend', legend());
@@ -986,6 +1082,7 @@ function tickWeek(): void {
   if (c) {
     const weak = c.policy.weak;
     hear(s, []);
+    for (const r of s.log) if (r.k === 'rule' && r.way && /^(Transferred|Dissolved) the /.test(r.way)) feed.push({t:s.t,major:true,text:esc(r.way)+'.'});
     if (s.log.some(r => r.k === 'withdraw' && (r.q ?? 0) > 0)) feed.push({ t: s.t, text: '<span class="bad">A faction withdrew its confidence: your reach falls.</span>', major: true });
     if (!weak && c.policy.weak) feed.push({ t: s.t, text: '<span class="bad">The Crown has lost its hold. Your laws go unheeded and the bailiffs send nothing up, until you are trusted and obeyed again.</span>', major: true });
     if (weak && !c.policy.weak) feed.push({ t: s.t, text: '<span class="good">The Crown has its hold again.</span>', major: true });
@@ -1133,7 +1230,8 @@ app.addEventListener('pointerdown', e => {
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   gesturing = true; moved = false;
   const pts = [...ptrs.values()];
-  if (pts.length === 2) { pinch0 = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y); zoom0 = zoom; }
+  if (drawing && pts.length === 1) { pinched = false; dragStart = pointerCell(e.clientX,e.clientY); }
+  if (pts.length === 2) { pinched = true; pinch0 = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y); zoom0 = zoom; }
   pan0 = { x: panX, y: panY }; start0 = { x: e.clientX, y: e.clientY };
 });
 window.addEventListener('pointermove', e => {
@@ -1141,11 +1239,18 @@ window.addEventListener('pointermove', e => {
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const pts = [...ptrs.values()];
   if (pts.length >= 2 && pinch0 > 0) { zoom = Math.max(1, Math.min(3.5, (zoom0 * Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y)) / pinch0)); moved = true; }
+  else if (drawing) {
+    if (!pinched && Math.hypot(e.clientX-start0.x,e.clientY-start0.y)>5) {
+      moved = true; paintCell(dragStart,false); paintCell(pointerCell(e.clientX,e.clientY),false);
+    }
+    return;
+  }
   else if (pts.length === 1) { const dx = e.clientX - start0.x, dy = e.clientY - start0.y; if (Math.abs(dx) + Math.abs(dy) > 6) moved = true; panX = pan0.x + dx; panY = pan0.y + dy; }
   clampPan(); applyZoom();
 });
 const lift = (e: PointerEvent): void => {
   if (!ptrs.delete(e.pointerId)) return;
+  if (drawing && !pinched && !moved && e.type === 'pointerup') paintCell(dragStart,true);
   if (ptrs.size < 2) pinch0 = 0;
   if (ptrs.size === 1) { const p = [...ptrs.values()][0]!; start0 = { x: p.x, y: p.y }; pan0 = { x: panX, y: panY }; }
   if (!ptrs.size) { gesturing = false; setTimeout(() => { if (moved) { moved = false; paint(); } }, 0); }
@@ -1154,7 +1259,7 @@ window.addEventListener('pointerup', lift); window.addEventListener('pointercanc
 // A drag or a pinch that ends on a place is not a tap on it.
 app.addEventListener('click', e => {
   const t = e.target as HTMLElement;
-  if (moved && t.closest('.map-viewport')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+  if ((drawing || moved) && t.closest('.map-viewport')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
   // A tap on a place picks it; with the dock up, it lowers the dock as well.
   const poly = t.closest?.('rect[data-cell]') as SVGElement | null;
   if (t.closest('.map-viewport')) {
@@ -1169,6 +1274,23 @@ function revealWorkReport(): void {
 
 function cockpitClick(b: HTMLButtonElement): boolean {
   const c = s?.court;
+  if (c && b.dataset.ckind) { charterKind = b.dataset.ckind as DesignationKind; paint(); return true; }
+  if (c && b.dataset.charter) {
+    const action = b.dataset.charter;
+    const d = designationAt(s,picked);
+    if (action === 'toggle' || action === 'cancel') {
+      drawing = action === 'toggle' && !drawing;
+      draftCells.clear(); dockOpen = false;
+      if (savedCamera) selectTile(-1);
+    } else if (action === 'clear') draftCells.clear();
+    else if (action === 'seal') {
+      const result = sealDesignation(s,charterKind,[...draftCells]);
+      if (result) { feed.push({t:s.t,major:true,text:'Sealed the '+esc(result.name)+'.'}); draftCells.clear(); drawing = false; save(); }
+    } else if (d && (action === 'revoke' ? revokeDesignation(s,d.id) : inscribeDesignation(s,d.id))) {
+      feed.push({t:s.t,major:true,text:(action==='revoke'?'Revoked':'Inscribed')+' the '+esc(d.name)+'.'}); save();
+    }
+    paint(); return true;
+  }
   if (b.hasAttribute('data-week')) {
     if (speed !== 0) return true;
     const week = s.t;

@@ -71,7 +71,7 @@ export function make(s: State): void {
         if (hb.alive && h.strength > most && dist(s.side, hb.home, j.w.cell) <= P.reach) { most = h.strength; guard = hb; }
       }
       if (sum >= P.held && guard && !over.some(h => h.a === b.id) && sheltered(s, b, guard, -1, j.w.cell)) m = 0;
-      else if (sum >= P.held && guard && !over.some(h => h.a === b.id)) m *= struggle(s, kin, b, guard, s.nrec, 'need');
+      else if (sum >= P.held && guard && !over.some(h => h.a === b.id)) m *= struggle(s, kin, b, guard, s.nrec, 'need', j.w.cell);
       if (m <= 1e-9) continue;
     }
 

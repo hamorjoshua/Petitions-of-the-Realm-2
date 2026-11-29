@@ -275,3 +275,75 @@ test('scruple gates evasion and active enforcement deters marginal households', 
   h.scruple = 0.05;
   assert.equal(obeys(s, b, b.home), false);
 });
+
+test('royal charters validate geography, capacity, incumbency and revocation', async () => {
+  const {openCourt, sealDesignation, revokeDesignation, inscribeDesignation, clearingBarred} = await import('../sim/court/court.ts');
+  const {boardWater,neighbors,connected,designationAt} = await import('../sim/regions.ts');
+  const s = found(43), c = openCourt(s,'cockpit'), wet = boardWater(s);
+  const dry = s.cells.map((_,i)=>i).filter(i=>!wet.has(i));
+  const a = dry.find(i => neighbors(s.side,i).filter(j=>!wet.has(j)).length >= 2)!;
+  const [b, outside] = neighbors(s.side,a).filter(j=>!wet.has(j)) as [number,number];
+  const seal = (cells: number[]) => sealDesignation(s,'forest',cells);
+  assert.equal(connected(s.side,[s.side-1,s.side]),false);
+  assert.equal(seal([a]),null);
+  assert.equal(seal(dry.slice(0,13)),null);
+  assert.equal(seal([a,a]),null);
+  assert.equal(seal([a,dry.find(i=>i!==a && !neighbors(s.side,a).includes(i))!]),null);
+  const water = [...wet][0]!;
+  assert.equal(seal([water,neighbors(s.side,water)[0]!]),null);
+  const forest = seal([a,b])!;
+  assert.ok(forest);
+  assert.equal(seal([a,outside]),null);
+  assert.equal(clearingBarred(s,b,b),true);
+  assert.equal(clearingBarred(s,outside,outside),false);
+  const restored: State = JSON.parse(JSON.stringify(s));
+  assert.deepEqual(designationAt(restored,b),forest);
+  c.legitimacy = 1;
+  const free = dry.find(i => !designationAt(s,i) && neighbors(s.side,i).some(j => !wet.has(j) && !designationAt(s,j)))!;
+  assert.equal(seal([free,neighbors(s.side,free).find(j => !wet.has(j) && !designationAt(s,j))!]),null);
+  assert.ok(inscribeDesignation(s,forest.id));
+  s.t += 53;
+  assert.ok(revokeDesignation(s,forest.id));
+  assert.equal(c.caprice,3);
+  assert.equal(c.legitimacy,.5);
+  assert.equal(designationAt(s,b),null);
+});
+
+test('pales distinguish internal journeys from crossing, and glebes prevent force', async () => {
+  const {openCourt,sealDesignation,revokeDesignation} = await import('../sim/court/court.ts');
+  const {acrossPale,boardWater,neighbors} = await import('../sim/regions.ts');
+  const {move} = await import('../sim/processes/move.ts');
+  const {struggle} = await import('../sim/util.ts');
+  const s = found(43); openCourt(s,'cockpit');
+  const wet = boardWater(s), h = s.bodies.find(b=>b.alive && b.members.length && neighbors(s.side,b.home).filter(i=>!wet.has(i)).length>=2)!;
+  const a=h.home, [b,outside]=neighbors(s.side,a).filter(i=>!wet.has(i)) as [number,number];
+  const pale = sealDesignation(s,'pale',[a,b])!;
+  assert.ok(pale);
+  assert.equal(acrossPale(s,a,b),false);
+  assert.equal(acrossPale(s,a,outside),true);
+  assert.equal(acrossPale(s,outside,b),true);
+  h.goto=outside; move(structuredClone(s),s); assert.equal(h.home,a);
+  h.goto=b; move(structuredClone(s),s); assert.equal(h.home,b);
+  assert.ok(revokeDesignation(s,pale.id));
+  assert.ok(sealDesignation(s,'glebe',[a,b]));
+  const taker=s.bodies.find(x=>x.alive && x.members.length && x!==h)!;
+  const before=JSON.stringify(s.people);
+  assert.equal(struggle(s,new Map(),taker,h,0),0);
+  assert.equal(JSON.stringify(s.people),before);
+});
+
+test('a pale excludes outside trading partners and retains internal trade offers', async () => {
+  const {openCourt,sealDesignation} = await import('../sim/court/court.ts');
+  const {acrossPale} = await import('../sim/regions.ts');
+  const s = found(43); openCourt(s,'cockpit');
+  const open = structuredClone(s);
+  assert.ok(sealDesignation(s,'pale',[1,2]));
+  const trades = (realm: State) => {
+    choose(realm);
+    return realm.log.filter(r=>r.k==='trade').map(r=>[realm.bodies[r.a]!.home,realm.bodies[r.b]!.home] as const);
+  };
+  assert.ok(trades(open).some(([a,b]) => acrossPale(s,a,b)));
+  const closed = trades(s);
+  assert.ok(closed.every(([a,b]) => !acrossPale(s,a,b)));
+  assert.ok(closed.some(([a,b]) => a !== b && [1,2].includes(a) && [1,2].includes(b)));
+});

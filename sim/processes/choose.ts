@@ -1,6 +1,7 @@
 // Choose. A body takes the acts it believes will most ease its scarcest need: work, trade, give,
 // promise, take, move. Nothing more specific exists. Every body reads the realm as the step began.
 
+import { acrossPale, designationAt } from '../regions.ts';
 import { exp } from '../math.ts';
 import { AIDERS, BY_HARM, Kn, NEEDS, NK, NN, NS, P, Rc, St, TOIL } from '../tables.ts';
 import { askAhead, cover, drive, welfare, welfareLater, zeros } from '../value.ts';
@@ -257,7 +258,7 @@ function reachable(s: State, L: Land, A: Ctx): Ctx[] {
 function reach0(s: State, L: Land, A: Ctx): Ctx[] {
   const out = around(L.at, s.side, A.b.home, P.dealReach).filter(B => dist(s.side, A.b.home, B.b.home) <= P.dealReach);
   for (const k of L.kin.get(A.b.id) ?? []) { const B = L.ctx.get(k); if (B && !out.includes(B) && dist(s.side, A.b.home, B.b.home) <= P.far) out.push(B); }
-  return out;
+  return out.filter(B => !acrossPale(s,A.b.home,B.b.home));
 }
 
 /** One who believes newcomers bring harm will not deal with a house that settled within the year. */
@@ -472,7 +473,8 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
         const quote = Math.sqrt(Math.min(ra, rb * 4) * rb);
         const quantity = Math.min(B.b.store[k]! * P.part, (a.store[j]! * 0.5) / quote);
         const est = quantity * (A.v[k]! - quote * A.v[j]!) - A.dayWorth * carryDays(k, j, quantity, quote, dist(s.side, a.home, B.b.home));
-        if (est > bestEst) { bestEst = est; best = { B, k, j, ra, rb }; }
+        const score = designationAt(s,B.b.home)?.kind === 'liberty' ? est * 1.05 : est;
+        if (score > bestEst) { bestEst = score; best = { B, k, j, ra, rb }; }
       }
     }
   }
@@ -563,7 +565,7 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
       if (q > vBest) { vBest = q; victim = B; vk = k; }
     }
   }
-  if (victim && vBest > 0.05 && !sheltered(s, a, victim.b)) {
+  if (victim && designationAt(s,victim.b.home)?.kind !== 'glebe' && vBest > 0.05 && !sheltered(s, a, victim.b)) {
     // The holder is at home: the taking is opposed, and the taker carries off only what their might wins.
     const e = rec(s, 'take', { a: a.id, b: victim.b.id, kind: vk, q: 0, q2: 1, need: n, cause: a.why[n]! });
     const q = amount(victim, vk) * struggle(s, kin, a, victim.b, e.id, 'need');
@@ -711,7 +713,7 @@ function roam(s: State, L: Land, c: Ctx): void {
   const here = prospect(s, L, c, b.home);
   let best = -1, bestP = outcast ? 0 : here * P.stay;
   for (const cell of near(s.side, b.home, P.scout)) {
-    if (cell === b.home || barredAt(cell)) continue;
+    if (cell === b.home || barredAt(cell) || acrossPale(s,b.home,cell)) continue;
     const p = prospect(s, L, c, cell) * (1 - 0.05 * dist(s.side, b.home, cell));
     if (p > bestP) { bestP = p; best = cell; }
   }

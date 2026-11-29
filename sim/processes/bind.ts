@@ -1,6 +1,7 @@
 // Bind. People make bonds, keep or break them, and contest them when they cannot all be met.
 // Use makes a holding; a taking makes a debt; a debt falls due; two people wed.
 
+import { designationAt } from '../regions.ts';
 import { BY_HARM, Kn, NEEDS, NK, NN, P, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
 import { around, bond, leaves, living, sheltered, setTie, dist, head, holdsByCell, kinOf, might, muster, rec, served as remember, struggle, tie, top, warm } from '../util.ts';
@@ -161,11 +162,12 @@ export function bind(s: State): void {
     }
     // A stay of debts by ordinance: nothing is seized or forfeit while it runs.
     const stay = staffed(s.court, 'stay');
-    if (stay) { bd.due = s.t + 4; continue; }
+    if (stay || designationAt(s,D.home)?.kind === 'glebe') { bd.due = s.t + 4; continue; }
     if (!bd.broken) {
       // A debt secured on a holding: the holding passes, and there is nothing left to fight over.
       const pledge = s.bonds.find(x => x.about === 'bond' && x.secures === bd.id);
       const held = pledge && s.bonds.find(x => x.id === pledge.on && x.about === 'land' && x.basis !== 'vow');
+      if (held && designationAt(s,held.cell)?.kind === 'glebe') { bd.due = s.t + 1; continue; }
       if (pledge && held) {
         // Those of the house remember the week the ground was lost; their children are born remembering it.
         for (const m of living(s, D)) m.lore[`claim:${held.cell}`] = s.t;

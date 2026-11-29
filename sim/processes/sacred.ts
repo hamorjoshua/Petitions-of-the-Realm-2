@@ -2,6 +2,7 @@
 // held and told, not by being produced, and they bear on what the conserved layer may do. Nothing here draws by chance;
 // whether a place is prone to being thought holy was fixed when the land was made.
 
+import { designationAt } from '../regions.ts';
 import { BY_HARM, Kn, NK, P } from '../tables.ts';
 import { askAhead, cover } from '../value.ts';
 import { around, dist, grown, head, hearthIndex, rec } from '../util.ts';
@@ -9,6 +10,8 @@ import { obeys, statute } from '../court/court.ts';
 import type { State } from '../types.ts';
 
 export function sacred(s: State): void {
+  for (const d of s.court?.policy.designations ?? []) if (d.kind === 'glebe')
+    for (const i of d.cells) s.cells[i]!.sanctity = Math.max(s.cells[i]!.sanctity,P.sanctuary);
   for (const p of s.people) if (p.alive) { p.stained *= 0.99; p.ban = Math.max(0, p.ban - 1); }
   for (const c of s.cells) c.interdict = Math.max(0, c.interdict - 1);
   const idx = hearthIndex(s), first = BY_HARM[0]!;

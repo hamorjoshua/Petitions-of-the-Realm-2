@@ -209,7 +209,13 @@ export type PowerAct = 'warden' | 'revoke' | 'charter' | 'uncharter' | 'church' 
 /** What the Crown has done with a named power: a warden and how far his ambition has grown, whether he defies the Crown;
  *  a charter of exemption, until when; a hostage held, until when; and when each act was last done. */
 export interface PowerState { warden?: number; ambition?: number; defiant?: boolean; charter?: number; hostage?: number; last?: Record<string, number> }
+export type DesignationKind = 'forest' | 'liberty' | 'march' | 'glebe' | 'pale';
+export interface Designation {
+  id: number; kind: DesignationKind; name: string; cells: number[];
+  holder: number; since: number; inscribed?: boolean;
+}
 export interface Policy {
+  designations?: Designation[];
   laws: Laws;
   /** When each law was last laid down (-1: never; a law never laid down settles nothing), whether it is on the roll, and what it has settled. */
   lawSetAt: Record<LawKey, number>; inscribed: Record<LawKey, boolean>; lawHits: Record<LawKey, number>;

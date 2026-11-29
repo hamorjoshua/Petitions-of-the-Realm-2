@@ -6,6 +6,10 @@
 // or for the realm; once there is a rule, like cases are settled below and the regent never sees them.
 // Nothing here names a kind of case. A matter's shape is read off the bond, the need and the parties.
 
+import { boardWater, connected, designationAt } from '../regions.ts';
+export { designationAt } from '../regions.ts';
+import type { Designation, DesignationKind } from '../types.ts';
+import { placeName } from '../../readers/names.ts';
 import { clamp } from '../math.ts';
 import { BY_HARM, KINDS, Kn, NEEDS, NK, NN, P, Rc, St, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
@@ -29,7 +33,7 @@ export function openCourt(s: State, mode: Mode = 'regency'): Court {
   }
   const policy: Policy = {
     ...freshLaws(),
-    dials: freshDials(),
+    designations: [], dials: freshDials(),
     mode, weak: false,
   };
   const court: Court = { policy, writs: 3, tallies: 0, commissions: [], seat: s.bodies.find(b => b.alive && b.rank === 'bailiff')?.home ?? Math.floor(s.cells.length / 2), legitimacy: 5, reach: 5, collected: 0, precedent: {}, caprice: 0, standing: 5, docket: [], rules: [], grief: {}, seen: {}, next: 0, quiet: 0, declined: 0, chilled: 0, store, words: [], wordsKept: 0, wordsBroken: 0, store0: store.reduce((x, y) => x + y, 0) };
@@ -190,6 +194,8 @@ const other = (bd: Bond, by: number): number => (bd.a === by ? bd.b : bd.a);
  */
 export function localPower(s: State, p: Petition): number {
   const A = s.bodies[p.by]!, B = p.against >= 0 ? s.bodies[p.against]! : undefined;
+  const march = designationAt(s,p.cell !== undefined && p.cell >= 0 ? p.cell : A.home);
+  if (march?.kind === 'march' && s.bodies[march.holder]?.alive) return march.holder;
   if (B && A.of >= 0 && B.of >= 0 && top(s, A).id === top(s, B).id) return top(s, A).id;
   for (const id of [p.by, p.against]) {
     if (id < 0) continue;
@@ -206,7 +212,9 @@ export function localPower(s: State, p: Petition): number {
 export function localPowers(s: State, p: Petition): number[] {
   const out: number[] = [];
   const A = s.bodies[p.by]!, B = p.against >= 0 ? s.bodies[p.against]! : undefined;
-  if (B && A.of >= 0 && B.of >= 0 && top(s, A).id === top(s, B).id) return [top(s, A).id];
+  const march = designationAt(s,p.cell !== undefined && p.cell >= 0 ? p.cell : A.home);
+  if (march?.kind === 'march' && s.bodies[march.holder]?.alive) out.push(march.holder);
+  if (B && A.of >= 0 && B.of >= 0 && top(s, A).id === top(s, B).id) return [...new Set([...out,top(s,A).id])];
   for (const X of [A, B]) {
     if (!X) continue;
     if (X.of >= 0) out.push(top(s, X).id);
@@ -878,7 +886,10 @@ export function obeys(s: State, b: Body, cell: number): boolean {
 
 /** Use the same legal test when planning a job and when carrying it out. */
 export function workBarred(s: State, b: Body, cell: number, recipe: typeof Rc[number]): boolean {
-  const luxury = !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted';
+  const local = designationAt(s, cell);
+  if (local?.kind === 'forest' && recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5))
+    return cover(b.store, askAhead(s,b))[BY_HARM[0]!]! >= P.short;
+  const luxury = local?.kind !== 'liberty' && !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted';
   const forest = recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home);
   return (luxury || forest) && obeys(s, b, cell);
 }
@@ -900,6 +911,7 @@ export const titheSkim = (s: State): number => { const pol = s.court?.policy; re
 export function tollOn(s: State, a: number, b: number): number {
   const pol = s.court?.policy;
   if (!pol || pol.mode !== 'cockpit' || pol.weak || !pol.dials.toll) return 0;
+  if (designationAt(s,a)?.kind === 'liberty' || designationAt(s,b)?.kind === 'liberty') return 0;
   return dist(s.side, a, b) > P.reach ? pol.dials.toll : 0;
 }
 export function toCrown(s: State, k: number, q: number, why: string): void {
@@ -914,6 +926,8 @@ const spendWrit = (c: Court): boolean => { const n = c.writs ?? writsMax(c); if 
 const tally = (s: State, c: Court, q: number, why: string): void => { const was = c.tallies ?? 0; c.tallies = Math.max(0, was + q); note(s, c, 'tallies', c.tallies - was, why); };
 /** The power a writ for a place is addressed to: its lord, parish or body; else the nearest lord; else its foremost house. */
 export function powerAt(s: State, cell: number): Body | undefined {
+  const d = designationAt(s,cell);
+  if (d?.kind === 'march' && s.bodies[d.holder]?.alive) return s.bodies[d.holder];
   const here = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && b.home === cell);
   const t = here.map(b => top(s, b)).find(x => x.rank === 'lord' || x.rank === 'priest' || x.parts.length);
   return t ?? lordNear(s, cell) ?? here.sort((a, b) => b.store.reduce((x, y) => x + y, 0) - a.store.reduce((x, y) => x + y, 0) || a.id - b.id)[0];
@@ -964,7 +978,7 @@ function statutesSeason(s: State, c: Court): void {
   const hoard = statute(s, 'hoarding');
   if (hoard !== 'allowed' && gk >= 0 && hs.filter(b => weeksOf(b) < P.short).length >= hs.length * 0.25) {
     for (const b of hs) {
-      if (weeksOf(b) < 26) continue;
+      if (designationAt(s,b.home)?.kind === 'liberty' || weeksOf(b) < 26) continue;
       const q = b.store[gk]! * 0.2;
       if (hoard === 'fined') { b.store[gk] = b.store[gk]! - q; c.store[gk] = c.store[gk]! + q; grieve(c, b.id, P.harmPaid); rec(s, 'judge', { a: b.id, way: 'fined for forestalling' }); }
       else {
@@ -1067,7 +1081,7 @@ export function setDial<K extends keyof Dials>(s: State, key: K, val: Dials[K]):
 }
 function collectTallage(s: State, c: Court): void {
     if (!(c.tallies && c.tallies > 0)) return;
-    const payers = s.bodies.filter(b => b.alive && (b.rank === 'lord' || b.rank === 'priest'));
+    const payers = s.bodies.filter(b => b.alive && designationAt(s,b.home)?.kind !== 'liberty' && (b.rank === 'lord' || b.rank === 'priest'));
     const weight = c.policy.dials.tallageWeight ?? 1, rate = .015 * weight;
     const can = payers.reduce((a, b) => a + b.store.reduce((x, q, k) => x + (Kn[k]!.fixed ? 0 : q * rate), 0), 0), share = can > 0 ? Math.min(1, (c.tallies ?? 0) / can) * rate : 0;
     let paid = 0;
@@ -1427,6 +1441,7 @@ export function actOn(s: State, id: number, act: PowerAct): boolean {
 }
 /** The powers' week: wardens keep their country quiet and grow in ambition; one grown too great defies the Crown. */
 function powersWeek(s: State, c: Court): void {
+  charterWeek(s,c);
   const all = c.policy.powers;
   if (!all) return;
   for (const [k, ps] of Object.entries(all)) {
@@ -2090,7 +2105,7 @@ export function hear(s: State, rulings: Ruling[]): void {
  *  but a house's own ground. */
 export function clearingBarred(s: State, cell: number, home: number): boolean {
   const c = s.cells[cell]!;
-  if (c.works?.reserve) return true;
+  if (designationAt(s,cell)?.kind === 'forest' || c.works?.reserve) return true;
   const pol = s.court?.policy;
   if (!pol || pol.mode !== 'cockpit' || pol.lawSetAt.forest < 0 || pol.weak) return false;
   if (pol.laws.forest === 'kings') return cell !== home;
@@ -2108,3 +2123,98 @@ export function freeByLaw(s: State): boolean {
   return !!pol && pol.mode === 'cockpit' && !pol.weak && pol.lawSetAt.movement >= 0 && pol.laws.movement === 'free';
 }
 
+
+export const charterNames = { forest: 'Royal Forest', liberty: 'Free Liberty', march: 'March', glebe: 'Glebe', pale: 'Closed Pale' };
+export const charterLimit = (c: Court): number => Math.max(1, Math.min(5, Math.floor(c.legitimacy)));
+
+export function charterHolder(s: State, kind: DesignationKind, cells: number[]): Body | undefined {
+  const rank = kind === 'march' ? 'lord' : kind === 'glebe' ? 'priest' : undefined;
+  if (!rank || !cells.length) return;
+  const candidates = s.bodies.filter(b => b.alive && b.rank === rank);
+  const votes = new Map<number, number>();
+  for (const b of s.bodies) if (b.alive && cells.includes(b.home)) {
+    const leader = top(s,b);
+    votes.set(leader.id,(votes.get(leader.id) ?? 0) + Math.max(1,b.members.length));
+  }
+  const distance = (b: Body): number => Math.min(...cells.map(i => dist(s.side,i,b.home)));
+  return candidates.sort((a,b) => (votes.get(b.id) ?? 0)-(votes.get(a.id) ?? 0) || distance(a)-distance(b) || a.id-b.id)[0];
+}
+
+export function sealDesignation(s: State, kind: DesignationKind, cells: number[], holder?: number): Designation | null {
+  const c = s.court, list = c?.policy.designations ?? [];
+  if (!c || c.policy.mode !== 'cockpit' || !Object.hasOwn(charterNames,kind) || list.length >= charterLimit(c)
+      || cells.length < 2 || cells.length > 12 || new Set(cells).size !== cells.length) return null;
+  const wet = boardWater(s);
+  if (cells.some(i => !Number.isInteger(i) || !s.cells[i] || wet.has(i) || designationAt(s,i)) || !connected(s.side,cells)) return null;
+  const rank = kind === 'march' ? 'lord' : kind === 'glebe' ? 'priest' : undefined;
+  const owner = rank ? s.bodies[holder ?? charterHolder(s,kind,cells)?.id ?? -1] : undefined;
+  if (rank && (!owner?.alive || owner.rank !== rank)) return null;
+  const d = { id: c.next++, kind, cells: [...cells], name: charterNames[kind] + ' of ' + placeName(s,cells[0]!), holder: owner?.id ?? -1, since: s.t };
+  c.policy.designations = [...list,d];
+  for (const b of s.bodies) if (b.alive) {
+    if (kind === 'forest' && cells.includes(b.home)) grieve(c,b.id,P.harmPaid);
+    if (kind === 'liberty' && b.rank === 'lord' && !cells.includes(b.home) && cells.some(i => dist(s.side,b.home,i) === 1)) grieve(c,b.id,P.harmPaid);
+  }
+  if (kind === 'glebe') {
+    gauge(s,c,'legitimacy',.15,'a refuge chartered for the parish');
+    grieve(c,d.holder,-P.harmPaid);
+    for (const i of cells) s.cells[i]!.sanctity = Math.max(P.sanctuary,s.cells[i]!.sanctity);
+  }
+  charterRecord(s,d,'Sealed');
+  return d;
+}
+
+function charterRecord(s: State, d: Designation, action: string): void {
+  rec(s,'rule',{ cell: d.cells[0], a: d.holder, way: action + ' the ' + d.name });
+}
+
+export function inscribeDesignation(s: State, id: number): boolean {
+  const d = s.court?.policy.designations?.find(x => x.id === id);
+  if (!d || d.inscribed) return false;
+  d.inscribed = true;
+  charterRecord(s,d,'Inscribed');
+  return true;
+}
+
+export function revokeDesignation(s: State, id: number): boolean {
+  const c = s.court, d = c?.policy.designations?.find(x => x.id === id);
+  if (!c || !d) return false;
+  if (d.inscribed || s.t-d.since < 52) {
+    c.caprice += d.inscribed ? 3 : 1;
+    gauge(s,c,'legitimacy',d.inscribed ? -.5 : -.15,'a royal charter revoked');
+  }
+  c.policy.designations = c.policy.designations!.filter(x => x !== d);
+  charterRecord(s,d,'Revoked');
+  return true;
+}
+
+function charterWeek(s: State,c: Court): void {
+  for (const d of c.policy.designations ?? []) {
+    if (d.kind !== 'march' && d.kind !== 'pale') continue;
+    const houses = s.bodies.filter(b => b.alive && d.cells.includes(b.home));
+    if (d.kind === 'pale') {
+      for (const b of houses) grieve(c,b.id,P.harmPaid/52);
+      gauge(s,c,'reach',-.005,'maintaining a closed pale');
+      continue;
+    }
+    if (!s.bodies[d.holder]?.alive || s.bodies[d.holder]?.rank !== 'lord') {
+      const heir = charterHolder(s,'march',d.cells);
+      if (!heir || !houses.some(b => b.id === heir.id || top(s,b).id === heir.id)) {
+        c.policy.designations = c.policy.designations!.filter(x => x !== d);
+        charterRecord(s,d,'Dissolved'); continue;
+      }
+      d.holder = heir.id;
+      charterRecord(s,d,'Transferred');
+    }
+    const powers = c.policy.powers ??= {}, ps = powers[d.holder] ??= {};
+    if ((ps.hostage ?? -1) <= s.t && !regionalPost(c,s.side,s.bodies[d.holder]!.home,'visitation'))
+      ps.ambition = (ps.ambition ?? 0) + P.wardenAmbition*d.cells.length/6;
+    if (!ps.defiant && (ps.ambition ?? 0) >= 1) { ps.defiant = true; rec(s,'defy',{a:d.holder,cell:d.cells[0],way:'march'}); }
+    if (ps.defiant) {
+      for (const bd of s.bonds) if (bd.about === 'yield' && bd.way === 'crown' && houses.some(b => b.id === bd.a)) bd.easedTo = Math.max(bd.easedTo,s.t+1);
+    } else {
+      if (s.t%13 === 0) gauge(s,c,'reach',.01*d.cells.length,'the march keeping the peace');
+      for (const b of houses) for (const h of houses) if (b.id < h.id && (s.ties[b.id]?.[h.id] ?? 0)<0) warm(s,b.id,h.id,.02);
+    }
+  }
+}
