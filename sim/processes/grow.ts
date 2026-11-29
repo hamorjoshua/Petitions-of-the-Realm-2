@@ -93,7 +93,8 @@ export function grow(s: State): void {
       if (c.stock[k]! < 0.05) c.stock[k] = 0;
       if (r.dung) c.soil = Math.min(c.soil0 + 0.25, c.soil + r.dung * c.stock[k]!);
     }
-    c.soil += (c.soil0 - c.soil) * P.soilMend;
+    // Soil worn below its bed does not mend of itself: only what is put back into it restores it. Soil above its bed settles.
+    if (c.soil > c.soil0) c.soil -= (c.soil - c.soil0) * P.soilMend;
   }
 
   // What feeds on other things wanders toward where there is more to feed on.
