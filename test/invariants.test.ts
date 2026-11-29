@@ -398,8 +398,7 @@ test('nothing replenishes itself: worn soil stays worn, and a stripped stock gro
   };
   const [mend, fishBred, drift] = stripped(true), [, fishBare] = stripped(false);
   assert.ok(mend <= 0, 'worn soil with no herds on it does not mend');
-  assert.ok(fishBare > 0 && fishBare < fishBred, `a shoal whose breeding stock is gone comes back more slowly (${fishBare} against ${fishBred})`);
-  assert.ok(Math.abs(fishBare / fishBred - P.seedFloor) < 0.05, 'at the floor rate');
+  assert.ok(fishBred > 0 && fishBare === 0, `a shoal whose breeding stock is gone does not come back (${fishBare} against ${fishBred})`);
   assert.ok(drift < 0 && drift > -St[shoal]!.thin * 2 * P.broodRate * 1.01, 'and the breeding stock follows what stands, slowly');
 });
 

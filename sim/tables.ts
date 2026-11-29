@@ -183,9 +183,9 @@ export const P = {
   /** Nothing replenishes itself; replenishment is always somebody's work. A body wholly unfed keeps only this share of
    *  its mending (healFloor). Worn soil is restored only by herds. A living stock grows back from its breeding stock,
    *  what has stood on the place and beside it over the years: that follows the standing stock at this rate a week
-   *  (broodRate: about eight years), and a place whose breeding stock is gone regenerates at this share of its old rate
-   *  (seedFloor). So a realm lives on what it inherited, and declines as it draws that down. */
-  healFloor: 0.75, seedFloor: 0.5, broodRate: 0.0024,
+   *  (broodRate: about eight years), and where the breeding stock is gone, here and beside, nothing comes back at all.
+   *  So a realm lives on what it inherited, and declines as it draws that down. */
+  healFloor: 0.75, broodRate: 0.0024,
   age0: 0.01, ageFrom: 60, ageRate: 8, infant: 0.05, infantSpan: 26,
   workFrom: 7, workFull: 16, workWane: 55, workEnd: 80,
   eatLeast: 0.4, eatFull: 14,

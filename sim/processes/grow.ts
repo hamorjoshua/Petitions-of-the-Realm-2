@@ -55,7 +55,7 @@ export function grow(s: State): void {
     let sum = s.cells[i]!.brood![k]!, n = 1;
     if (x > 0) { sum += s.cells[i - 1]!.brood![k]!; n++; } if (x < N - 1) { sum += s.cells[i + 1]!.brood![k]!; n++; }
     if (y > 0) { sum += s.cells[i - N]!.brood![k]!; n++; } if (y < N - 1) { sum += s.cells[i + N]!.brood![k]!; n++; }
-    return P.seedFloor + (1 - P.seedFloor) * Math.min(1, sum / n / (St[k]!.thin || 1));
+    return Math.min(1, sum / n / (St[k]!.thin || 1));
   };
   for (let i = 0; i < s.cells.length; i++) {
     const c = s.cells[i]!, temp = s.sky.temp[i]!;
