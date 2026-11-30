@@ -89,12 +89,11 @@ export function make(s: State): void {
       // One with little scruple keeps back half of what it owes the Crown. The bailiff cannot see what is not shown him.
       const hides = bd.way === 'crown' && !obeys(s, b, j.w.cell);
       const lv = bd.way === 'crown' ? s.court?.policy.levy : undefined, skim = bd.way === 'tithe' ? titheSkim(s) : 0;
-      // A capped tithe is half a tenth; and the realm's measure weighs on every share paid.
-      const part = (bd.way === 'tithe' && statute(s, 'tithe', b.home) === 'capped' ? 0.5 : 1) * measureOf(s, b.home);
-      if (bd.way === 'tithe' && statute(s,'tithe',b.home) === 'capped' && r.out.length) hitStatute(s,'tithe');
+      const part = measureOf(s, b.home);
       for (const [k, q] of r.out) {
         const share = (lv?.[k] ?? bd.share) * part;
-        const ceiling = bd.way === 'tithe' && s.court?.policy.mode === 'cockpit' ? dialAt(s, 'titheCeiling', b.home) ?? .1 : Infinity;
+        const ceiling = bd.way === 'tithe' && s.court?.policy.mode === 'cockpit' ? parseFloat(statute(s,'tithe',b.home)) : Infinity;
+        if (ceiling < share && q * m > 0) hitStatute(s,'tithe');
         const owed = Math.min(b.store[k]!, q * m * Math.min(share, ceiling)), pay = hides ? owed / 2 : owed;
         b.store[k] = b.store[k]! - pay; to.store[k] = to.store[k]! + pay * (1 - skim);
         if (skim > 0) toCrown(s, k, pay * skim, 'the Crown’s part of the tithe');

@@ -1,6 +1,7 @@
 // Move. Things cross from one place to the next when the difference is worth the cost:
 // water runs downhill, and a body that chose to go, goes.
 
+import { freeByLaw, grieve, hitStatute } from '../court/court.ts';
 import { acrossPale } from '../regions.ts';
 import { Kn, NK, NS, P, St } from '../tables.ts';
 import { hearthIndex, holdsByCell, near, rec } from '../util.ts';
@@ -82,6 +83,14 @@ export function move(prev: State, s: State): void {
     rec(s, 'move', { a: b.id, cell: b.goto, q: left, q2: b.home });
     delete b.sanctuarySince;
     b.sheltered = null;
+    if (s.court && freeByLaw(s,b.home)) {
+      const lost = s.bonds.filter(bd => bd.about === 'bond' && bd.way === 'manor' && bd.a === b.id);
+      for (const lord of new Set(lost.map(bd => bd.b))) {
+        grieve(s.court,lord,P.harmLost);
+        hitStatute(s,'movement');
+      }
+      if (lost.length) s.bonds = s.bonds.filter(bd => !lost.includes(bd));
+    }
     b.home = b.goto;
     b.since = s.t;
     b.goto = -1;

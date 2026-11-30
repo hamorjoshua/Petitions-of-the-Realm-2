@@ -5,10 +5,10 @@ import { acrossPale, designationAt } from '../regions.ts';
 import { exp } from '../math.ts';
 import { AIDERS, BY_HARM, Kn, NEEDS, NK, NN, NS, P, Rc, St, TOIL } from '../tables.ts';
 import { askAhead, cover, drive, welfare, welfareLater, zeros } from '../value.ts';
-import { around, bloodPriceWeight, debtTerm, bond, dist, grown, head, hearthIndex, holdsByCell, kinOf, muster, near, rec, struggle, sheltered, tenancies, tie, top, warm, type Tenancy } from '../util.ts';
+import { around, bloodPriceWeight, bond, dist, grown, head, hearthIndex, holdsByCell, kinOf, muster, near, rec, struggle, sheltered, tenancies, tie, top, warm, type Tenancy } from '../util.ts';
 import { bear } from './grow.ts';
 import { tBar } from './sky.ts';
-import { hitStatute, staffed, boundByLaw, chilled, workBarred, obeys, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
+import { creditTerm, peaceBetween, hitStatute, staffed, boundByLaw, chilled, workBarred, obeys, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
 import { weekOf, type Body, type Bond, type Person, type State } from '../types.ts';
 
 interface Opt { r: number; cell: number; mine: number; take: boolean; score: number; rent: number }
@@ -284,16 +284,17 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
   }
   if (!wants.length) return false;
   // What it has to give.
-  const deferredOk = statute(s, 'deferred', a.home) !== 'banned';
-  const pledgesOk = statute(s, 'pledges', a.home) !== 'banned';
-  const spokenBan = statute(s, 'spoken', a.home) === 'banned';
+  const credit = statute(s, 'credit', a.home).split('@')[0]!.split('+');
+  const deferredOk = !credit.includes('deferred');
+  const pledgesOk = !credit.includes('pledges');
+  const spokenBan = credit.includes('spoken');
 
   if (a.aim && (s.t - a.aim.since > P.resolve || !s.bodies[a.aim.for]!.alive)) { rec(s, 'plan', { a: a.id, b: a.aim.for, kind: a.aim.kind, q2: -1 }); a.aim = null; }
   let best: { B: Ctx; way: string; get: Item; give: Item; gainA: number; share: number } | null = null;
   let far: { B: Ctx; recvA: number; costB: number; want: Side } | null = null;
   let rulesStood = false;
   for (const B of reachable(s, L, A)) {
-    if (B === A || tie(s, a.id, B.b.id) < P.barAt || tie(s, B.b.id, a.id) < P.barAt) continue;
+    if (B === A || ((tie(s, a.id, B.b.id) < P.barAt || tie(s, B.b.id, a.id) < P.barAt) && !peaceBetween(s,a.home,B.b.home))) continue;
     if (shuns(s, a, B.b) || shuns(s, B.b, a) || L.bars.some(x => (x.b === a.id && dist(s.side, x.cell, B.b.home) <= P.reach) || (x.b === B.b.id && dist(s.side, x.cell, a.home) <= P.reach))) continue;
     const witnessed = (L.kin.get(a.id)?.has(B.b.id) ?? false) || (a.of >= 0 && a.of === B.b.of);
     const privateDeal = !witnessed && !obeys(s, a, B.b.home) && !obeys(s, B.b, B.b.home);
@@ -325,15 +326,15 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
         }
       }
       if (!get || recvA <= 0) continue;
-      if (!privateDeal && !deferredOk) hitStatute(s,'deferred');
-      if (!privateDeal && surety && !pledgesOk) hitStatute(s,'pledges');
+      if (!privateDeal && !deferredOk) hitStatute(s,'credit');
+      if (!privateDeal && surety && !pledgesOk) hitStatute(s,'credit');
       if (!far || recvA > far.recvA) far = { B, recvA, costB, want };
       for (const have of haves) {
         if (have === want && have !== 'G') continue;
         if (have === 'G' && want === 'G') continue;
         if (want === 'U' && have === 'LS') continue;
         // With spoken debts banned, a promise needs a witness: kin or a fellow of one body.
-        if (spokenBan && have !== 'G' && have !== 'U' && !witnessed && !privateDeal) { hitStatute(s,'spoken'); continue; }
+        if (spokenBan && have !== 'G' && have !== 'U' && !witnessed && !privateDeal) { hitStatute(s,'credit'); continue; }
         const way = `${want === 'U' && have === 'L' ? 'Y' : have}>${want}`;
         const known = a.ways[way];
         if (!known && a.stuck < P.stuck) continue;
@@ -345,7 +346,7 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
         let give: Item | null = null, costA = 0;
         // What is promised is worth to the other only what the rules they live under would let them count on.
         const sure = have === 'G' || have === 'U' ? 1 : (staffed(s.court, 'stay') ? .75 : 1) * upheld(s, want === 'U' && have === 'L' ? 'Y' : have, way, a.id, B.b.id) * (have === 'LS' || have === 'DS' ? upheld(s, 'S', way, a.id, B.b.id) : 1);
-        const discount = have === 'L' || have === 'LS' ? (1 + P.term / 156) / (1 + debtTerm(s) / 156) : 1;
+        const discount = have === 'L' || have === 'LS' ? (1 + P.term / 156) / (1 + creditTerm(s,a.home) / 156) : 1;
         const secured = have === 'LS' || have === 'DS', t = (secured ? 1 : tB) * sure * discount;
         if (have === 'G') {
           let bestRate = 0;
@@ -429,7 +430,7 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
       const labour = it.t === 'D' || it.t === 'DS';
       // Between strangers a promise is spoken with nobody to bear witness; kin and fellows witness one another's.
       const witnessed = (L.kin.get(from.id)?.has(to.id) ?? false) || (from.of >= 0 && from.of === to.of);
-      const debt = bond(s, { about: 'act', a: from.id, b: to.id, kind: labour ? -1 : it.kind, q: it.q, due: labour ? s.t : s.t + debtTerm(s), labour, basis: 'word', rec: e.id, way, proof: witnessed ? 'witnessed' : 'spoken' });
+      const debt = bond(s, { about: 'act', a: from.id, b: to.id, kind: labour ? -1 : it.kind, q: it.q, due: labour ? s.t : s.t + creditTerm(s,from.home), labour, basis: 'word', rec: e.id, way, proof: witnessed ? 'witnessed' : 'spoken' });
       if ((it.t === 'LS' || it.t === 'DS') && surety) bond(s, { about: 'bond', a: to.id, b: from.id, on: surety.id, secures: debt.id, basis: 'word', rec: e.id, way });
     } else if (it.t === 'U' && it.rb) bond(s, { about: 'bond', a: to.id, b: from.id, on: it.rb.id, share: 0, due: s.t + P.lease, used: s.t, basis: 'word', rec: e.id, way });
   };
@@ -468,7 +469,7 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
   // Trade: each gives what it values less for what it values more.
   let best: { B: Ctx; k: number; j: number; ra: number; rb: number } | null = null, bestEst = 0;
   for (const B of partners) {
-    if (tie(s, a.id, B.b.id) < P.barAt || tie(s, B.b.id, a.id) < P.barAt || shuns(s, a, B.b) || shuns(s, B.b, a)) continue;
+    if (((tie(s, a.id, B.b.id) < P.barAt || tie(s, B.b.id, a.id) < P.barAt) && !peaceBetween(s,a.home,B.b.home)) || shuns(s, a, B.b) || shuns(s, B.b, a)) continue;
     for (const k of wants) {
       if (B.b.store[k]! < 0.05) continue;
       for (const j of offers) {
@@ -593,12 +594,16 @@ function work(s: State, L: Land, c: Ctx): void {
   const forbidden = (o: Opt): boolean => (b.lore[`cell:${o.cell}`] ?? 0) > P.heed && !desperate(c);
   const all = muster(s, b), reserve = Math.min(all * 0.6, Math.round(c.drive * P.surplusShare * all));
   let left = all - reserve;
+  let fieldDays = Math.min(left,b.fieldDays ?? 0);
+  const fieldWork = fieldDays > 0 ? c.opts.filter(o => o.mine > 0 &&
+    [...Rc[o.r]!.from,...Rc[o.r]!.to].some(([k]) => St[k]!.sown)) : [];
   b.plan = [];
   while (left > 0.05) {
-    const d = Math.min(P.block, left);
+    const tending = fieldDays > 0.05;
+    const d = Math.min(P.block, tending ? fieldDays : left);
     const W0 = welfare(proj, c.ahead);
     let best: Opt | null = null, bestGain = P.rest * d, bestM = 0, bestAid = -1;
-    for (const o of c.opts) {
+    for (const o of tending ? fieldWork : c.opts) {
       if (forbidden(o)) continue;
       const r = Rc[o.r]!, cell = s.cells[o.cell]!;
       // Only want of the very thing drives a body to take it from ground that others hold.
@@ -632,7 +637,11 @@ function work(s: State, L: Land, c: Ctx): void {
       }
       if (g > bestGain) { bestGain = g; best = o; bestM = m; bestAid = aid; }
     }
-    if (!best) break;
+    if (!best) {
+      if (tending) { fieldDays = 0; continue; }
+      break;
+    }
+    if (tending) fieldDays -= d;
     const r = Rc[best.r]!;
     for (const [k, q] of r.inp) proj[k] = Math.max(0, proj[k]! - q * bestM);
     for (const [k, q] of r.out) proj[k] = proj[k]! + q * bestM;

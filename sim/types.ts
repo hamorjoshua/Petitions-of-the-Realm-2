@@ -79,7 +79,7 @@ export interface Body {
   /** What it has kept back from the Crown's share, kind by kind, and what it has paid of it, both fading. */
   hid: number[]; paidUp: number;
   /** The fellow it last left in want against a duty it holds, and when; and labour taken from it beyond custom, fading. */
-  shirkedTo: number; shirkedAt: number; overworked: number;
+  shirkedTo: number; shirkedAt: number; overworked: number; fieldDays?: number;
   /** The member who speaks for it, if not its eldest; a constraint its speaker was seen to break, and when; harm from work upstream. */
   /** Whether its standing comes from declaring what is holy rather than holding ground or force; and its creed:
    *  rigour (norms over survival), folk (tolerance of shrines and signs not sanctioned), purity (rites of a stained man are void). */
@@ -185,7 +185,7 @@ export interface Rule { /** Written on the roll: it cannot be challenged or undo
 /** The standing statutes: each a key and its chosen option (see STATUTES in the court for the options and what each does). */
 export type LawKey = 'forest' | 'movement' | 'sublet' | 'enclosure' | 'prescription' | 'wardship' | 'dower' | 'inherit'
   | 'marriage' | 'pledges' | 'spoken' | 'deferred' | 'hoarding' | 'sumptuary' | 'leagues' | 'liability' | 'outlawry'
-  | 'advowson' | 'clergy' | 'mortmain' | 'tithe' | 'shrines' | 'swords' | 'credit';
+  | 'advowson' | 'clergy' | 'mortmain' | 'tithe' | 'shrines' | 'swords' | 'credit' | 'woods' | 'waters' | 'herds' | 'rest';
 export type Laws = Record<LawKey, string>;
 export interface Dials {
   /** The Crown's levies on what is gathered: grain from sown ground, timber from the woods. */
@@ -227,6 +227,7 @@ export interface Policy {
   lawSetAt: Record<LawKey, number>; inscribed: Record<LawKey, boolean>; lawHits: Record<LawKey, number>;
   dials: Dials;
   /** The Crown's word as it stood at each change, oldest first. Word travels: a place lives under the last that has reached it. */
+  heardThrough?: number[];
   sealed?: { t: number; laws: Laws; lawSetAt: Record<LawKey, number>; dials: Dials }[];
   /** Weeks each ordinance has left to run. */
   mode: Mode;

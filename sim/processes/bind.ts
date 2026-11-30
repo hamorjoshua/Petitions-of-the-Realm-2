@@ -2,7 +2,7 @@
 // Use makes a holding; a taking makes a debt; a debt falls due; two people wed.
 
 import { designationAt } from '../regions.ts';
-import { BY_HARM, Kn, NEEDS, NK, NN, P, TOIL } from '../tables.ts';
+import { BY_HARM, St, Kn, NEEDS, NK, NN, P, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
 import { around, bond, leaves, living, sheltered, setTie, dist, head, holdsByCell, kinOf, might, muster, rec, served as remember, struggle, tie, top, warm } from '../util.ts';
 import { hitStatute, obeys, staffed, measureOf, rateOf, statute, dialAt } from '../court/court.ts';
@@ -27,19 +27,24 @@ export function bind(s: State): void {
 
   // Tenants owe their lord days of work when he needs hands. A lord reaching for more demands more than is owed, unless
   // the court has held him to it. What is taken beyond what is owed is remembered.
-  for (const T of s.bodies) if (T.alive) T.overworked *= 0.98;
+  for (const T of s.bodies) if (T.alive) { T.overworked *= 0.98; T.fieldDays = 0; }
   for (const bd of s.bonds) {
     if (bd.about !== 'bond' || bd.way !== 'manor' || bd.boon <= 0 || bd.easedTo > s.t) continue;
     const T = s.bodies[bd.a], L = s.bodies[bd.b];
-    if (!T || !L || !T.alive || !L.alive || !L.pressed) continue;
+    if (!T || !L || !T.alive || !L.alive || (!L.pressed && s.court?.policy.mode !== 'cockpit')) continue;
     const stayed = staffed(s.court, 'stay');
     const asked = bd.capped || stayed ? bd.boon : bd.boon * (1 + 2 * drive(s, L));
     // A tenant in want is not called to the lord's fields: the lord takes its spare days, not the ones it lives by.
     const tc = cover(T.store, askAhead(s, T));
-    if (BY_HARM.some(n => NEEDS[n]!.harm >= 0.5 && tc[n]! < P.short)) continue;
+    if (s.court?.policy.mode !== 'cockpit' && BY_HARM.some(n => NEEDS[n]!.harm >= 0.5 && tc[n]! < P.short)) continue;
     const cap = s.court?.policy.mode === 'cockpit' ? (dialAt(s, 'boonCap', T.home) >= 6 ? Infinity : dialAt(s, 'boonCap', T.home)) : P.boonMax;
     const drawn = boonDays.get(T.id) ?? 0;
-    const d = Math.min(asked, 0.5 * muster(s, T), cap - drawn);
+    const available = Math.min(asked, 0.5 * muster(s, T));
+    const d = Math.min(available, Math.max(0, cap - drawn));
+    if (cap < P.boonMax) {
+      const kept = Math.min(available - d, P.boonMax - cap - (T.fieldDays ?? 0));
+      T.fieldDays = (T.fieldDays ?? 0) + Math.max(0,kept);
+    }
     if (d <= 0) continue;
     boonDays.set(T.id, drawn + d);
     T.spent += d; L.spent -= d;
@@ -69,10 +74,12 @@ export function bind(s: State): void {
   for (const u of s.uses) {
     const over = holds.get(u.cell) ?? [];
     let h = over.find(x => x.a === u.body);
-    const enc = statute(s, 'enclosure', u.cell), U = s.bodies[u.body]!;
-    // Protected commons: use makes no new holding but on a house's own ground. A lord may enclose ground held but left idle.
-    if (!h && enc === 'protect' && u.cell !== U.home && obeys(s, U, u.cell)) { hitStatute(s,'enclosure'); continue; }
-    if (!h && enc === 'enclose' && U.rank === 'lord') { const idle = over.find(x => x.basis !== 'vow' && s.t - x.used >= P.idle); if (idle) { hitStatute(s,'enclosure'); idle.a = U.id; idle.basis = 'word'; idle.used = s.t; rec(s, 'take', { a: U.id, b: -1, cell: u.cell, kind2: -4 }); h = idle; } }
+    const user = s.bodies[u.body]!;
+    if (!h && u.cell !== user.home && obeys(s,user,u.cell)) {
+      const ground = s.cells[u.cell]!;
+      const common = St.find((r,k) => r.stint && ground.stock[k]! > 0 && statute(s,r.stint,u.cell) === 'stinted');
+      if (common?.stint) { hitStatute(s,common.stint); continue; }
+    }
     if (!h) {
       let sum = 0;
       for (const x of over) sum += x.strength;

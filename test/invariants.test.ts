@@ -156,14 +156,14 @@ test('flipping a standing law within the year is caprice; on the roll, worse', a
   const { openCourt, setLaw, inscribeLaw } = await import('../sim/court/court.ts');
   const s = found(3);
   const c = openCourt(s, 'cockpit');
-  setLaw(s, 'liability', 'individual');
+  setLaw(s, 'movement', 'customary');
   assert.equal(c.caprice, 0, 'laying a law down the first time is no caprice');
-  s.t += 10; setLaw(s, 'liability', 'kin');
+  s.t += 10; setLaw(s, 'movement', 'free');
   assert.equal(c.caprice, 1);
-  s.t += 60; setLaw(s, 'liability', 'individual');
+  s.t += 60; setLaw(s, 'movement', 'customary');
   assert.equal(c.caprice, 1, 'changing a law after a year is no caprice');
   const lord = s.bodies.find(b => b.alive && b.rank === 'lord')!;
-  inscribeLaw(s, 'liability'); s.t += 200; const sore = c.grief[lord.id] ?? 0; setLaw(s, 'liability', 'kin');
+  inscribeLaw(s, 'movement'); s.t += 200; const sore = c.grief[lord.id] ?? 0; setLaw(s, 'movement', 'free');
   assert.equal(c.caprice, 4, 'undoing a law on the roll costs three');
   assert.ok((c.grief[lord.id] ?? 0) > sore, 'and the lords hold it against the Crown');
   assert.equal(c.legitimacy, 5, 'the Chancery keeps no score of it');
@@ -208,14 +208,14 @@ test('by the lord’s bushel, what a debtor cannot pay stays owing', async () =>
   assert.ok(Math.abs(debt.q - (11 - 10) / 1.1) < 1e-6, `a shortfall of ${(1 / 1.1).toFixed(3)} should stay owing, not ${debt.q}`);
 });
 
-test('mortmain and shrine disputes are settled by their own statutes', async () => {
+test('removed spiritual statutes leave disputes to ordinary settlement', async () => {
   const { openCourt, lawOf } = await import('../sim/court/court.ts');
   const s = found(3);
   openCourt(s, 'cockpit');
   const p = (side: string) => ({ burdens: [], shapes: [], id: 0, t: 0, by: 0, against: 1, bond: -1, need: -1, rec: -1, shape: '', side, reason: 'none', speaksFor: 1, waited: 0, urgency: 0 }) as never;
-  assert.equal(lawOf(s, p('mortmain')), 'mortmain');
-  assert.equal(lawOf(s, p('shrine')), 'shrines');
-  assert.equal(lawOf(s, p('heresy')), 'swords');
+  assert.equal(lawOf(s, p('mortmain')), null);
+  assert.equal(lawOf(s, p('shrine')), null);
+  assert.equal(lawOf(s, p('heresy')), null);
 });
 
 test('sanctuary expires from first refuge even when force is attempted again', async () => {
@@ -275,26 +275,24 @@ test('the Crown’s word travels: a place far from the seat lives under the old 
   const s = found(3), c = openCourt(s, 'cockpit'), seat = c.seat!;
   const far = s.cells.map((_, i) => i).sort((a, b) => wordFar(s, b) - wordFar(s, a))[0]!, d = wordFar(s, far);
   assert.ok(d >= 3);
-  setLaw(s, 'forest', 'stinted'); hear(s, []);
+  setLaw(s, 'waters', 'stinted'); hear(s, []);
   s.t++;
-  assert.equal(statute(s, 'forest', seat), 'stinted', 'the seat knows within the week');
-  assert.equal(statute(s, 'forest', far), 'free', 'the far corner does not yet');
+  assert.equal(statute(s, 'waters', seat), 'stinted', 'the seat knows within the week');
+  assert.equal(statute(s, 'waters', far), 'free', 'the far corner does not yet');
   s.t += P.wordPace * d;
-  assert.equal(statute(s, 'forest', far), 'stinted', 'and does once the word has had time to travel');
+  assert.equal(statute(s, 'waters', far), 'stinted', 'and does once the word has had time to travel');
   assert.ok(c.clerks!.length > 0);
   s.t -= P.wordPace * d; c.clerks![0]!.target = { kind: 'cell', cell: far, posture: 'peace' }; c.clerks![0]!.transit = 0;
-  assert.equal(statute(s, 'forest', far), 'stinted', 'a clerk posted there carries it');
+  assert.equal(statute(s, 'waters', far), 'stinted', 'a clerk posted there carries it');
 });
 
-test('appointing a warden settles his grievance, and moves no score', async () => {
+test('a retired wardenship cannot spend a writ or settle grievance', async () => {
   const { openCourt, actOn } = await import('../sim/court/court.ts');
   const s = found(3), c = openCourt(s, 'cockpit');
   const lord = s.bodies.find(b => b.alive && b.rank === 'lord')!;
   c.grief[lord.id] = 3;
-  assert.ok(actOn(s, lord.id, 'warden'));
-  assert.equal(c.grief[lord.id], 0);
-  assert.equal(c.reach, 5);
-  assert.ok(!c.ledger?.some(e => e.g === 'reach' || e.g === 'legitimacy'));
+  assert.equal(actOn(s, lord.id, 'warden'),false);
+  assert.equal(c.grief[lord.id],3);
 });
 
 test('scruple gates evasion and active enforcement deters marginal households', async () => {
@@ -343,48 +341,15 @@ test('royal charters validate geography, capacity, incumbency and revocation', a
   assert.equal(designationAt(s,b),null);
 });
 
-test('pales distinguish internal journeys from crossing, and glebes prevent force', async () => {
-  const {openCourt,sealDesignation,revokeDesignation} = await import('../sim/court/court.ts');
-  const {acrossPale,boardWater,neighbors} = await import('../sim/regions.ts');
-  const {move} = await import('../sim/processes/move.ts');
-  const {struggle} = await import('../sim/util.ts');
-  const s = found(43); openCourt(s,'cockpit');
-  const wet = boardWater(s), h = s.bodies.find(b=>b.alive && b.members.length && neighbors(s.side,b.home).filter(i=>!wet.has(i)).length>=2)!;
-  const a=h.home, [b,outside]=neighbors(s.side,a).filter(i=>!wet.has(i)) as [number,number];
-  const pale = sealDesignation(s,'pale',[a,b])!;
-  assert.ok(pale);
-  assert.equal(acrossPale(s,a,b),false);
-  assert.equal(acrossPale(s,a,outside),true);
-  assert.equal(acrossPale(s,outside,b),true);
-  h.goto=outside; move(structuredClone(s),s); assert.equal(h.home,a);
-  h.goto=b; move(structuredClone(s),s); assert.equal(h.home,b);
-  assert.ok(revokeDesignation(s,pale.id));
-  assert.ok(sealDesignation(s,'glebe',[a,b]));
-  const taker=s.bodies.find(x=>x.alive && x.members.length && x!==h)!;
-  const before=JSON.stringify(s.people);
-  assert.equal(struggle(s,new Map(),taker,h,0),0);
-  assert.equal(JSON.stringify(s.people),before);
-});
-
-test('a pale excludes outside trading partners and retains internal trade offers', async () => {
+test('only a royal forest can be chartered', async () => {
   const {openCourt,sealDesignation} = await import('../sim/court/court.ts');
-  const {acrossPale} = await import('../sim/regions.ts');
   const s = found(43); openCourt(s,'cockpit');
-  const open = structuredClone(s);
-  assert.ok(sealDesignation(s,'pale',[1,2]));
-  const trades = (realm: State) => {
-    choose(realm);
-    return realm.log.filter(r=>r.k==='trade').map(r=>[realm.bodies[r.a]!.home,realm.bodies[r.b]!.home] as const);
-  };
-  assert.ok(trades(open).some(([a,b]) => acrossPale(s,a,b)));
-  const closed = trades(s);
-  assert.ok(closed.every(([a,b]) => !acrossPale(s,a,b)));
-  assert.ok(closed.some(([a,b]) => a !== b && [1,2].includes(a) && [1,2].includes(b)));
+  for (const kind of ['liberty','march','pale','glebe'] as const) assert.equal(sealDesignation(s,kind,[1,2]),null);
 });
 
-test('every selectable statute has an explanation in one of the five sections', async () => {
+test('every selectable statute has an explanation in a current section', async () => {
   const { STATUTES, STATUTE_PARTS } = await import('../sim/court/court.ts');
-  assert.deepEqual(Object.keys(STATUTE_PARTS).map(part => STATUTES.filter(r => r.part === part).length), [4,5,5,3,6]);
+  assert.deepEqual(Object.keys(STATUTE_PARTS).map(part => STATUTES.filter(r => r.part === part).length), [6,2,2]);
   for (const row of STATUTES) {
     assert.ok(row.effects[row.none]);
     for (const [val] of row.options) assert.ok(row.effects[val], row.key + '/' + val);
@@ -398,20 +363,21 @@ test('statute counters record enforcement, ignore a weak Crown and roll once per
   const s = found(3), c = openCourt(s,'cockpit'), p = c.policy;
   const b = s.bodies.find(x=>x.alive && !x.rank && head(s,x))!;
   head(s,b)!.scruple = 1;
-  const recipe = Rc.find(r=>r.out.some(([k])=>Kn[k]!.lux))!;
-  setLaw(s,'sumptuary','restricted'); heardEverywhere(s);
+  const recipe = Rc.find(r=>r.to.length)!;
+  s.cells[b.home]!.soil = .05;
+  setLaw(s,'rest','rest'); heardEverywhere(s);
   assert.ok(workBarred(s,b,b.home,recipe));
-  assert.equal(p.statuteHits.sumptuary,1);
+  assert.equal(p.statuteHits.rest,1);
   p.weak = true;
-  hitStatute(s,'sumptuary');
+  hitStatute(s,'rest');
   p.weak = false;
   s.t=52;
   rollStatuteYear(s);
-  assert.deepEqual(p.statuteHitsPrev,{sumptuary:1});
+  assert.deepEqual(p.statuteHitsPrev,{rest:1});
   assert.deepEqual(p.statuteHits,{});
-  hitStatute(s,'forest',2);
+  hitStatute(s,'waters',2);
   rollStatuteYear(s);
-  assert.deepEqual(p.statuteHits,{forest:2});
+  assert.deepEqual(p.statuteHits,{waters:2});
 });
 
 test('nothing replenishes itself: worn soil stays worn, and a stripped stock grows back from its breeding stock', async () => {
@@ -447,8 +413,65 @@ test('a stinted forest spares any living stock run thin', async () => {
   head(s, b)!.scruple = 0.9;
   s.cells[cell]!.stock[shoal] = St[shoal]!.thin / 2;
   assert.ok(!workBarred(s, b, cell, netting), 'with no assize laid down, a thin shoal may be fished');
-  setLaw(s, 'forest', 'stinted'); heardEverywhere(s);
+  setLaw(s,'woods','stinted'); heardEverywhere(s);
+  assert.ok(!workBarred(s,b,cell,netting));
+  setLaw(s, 'waters', 'stinted'); heardEverywhere(s);
   assert.ok(workBarred(s, b, cell, netting), 'under a stinted forest it may not');
   s.cells[cell]!.stock[shoal] = St[shoal]!.thin * 2;
   assert.ok(!workBarred(s, b, cell, netting), 'a shoal standing well may');
+});
+
+test('a peace posting covers both traders only after arrival; grievance slows word outside the seat', async () => {
+  const {openCourt,peaceBetween,wordFar,clerkRegion} = await import('../sim/court/court.ts');
+  const {P} = await import('../sim/tables.ts');
+  const s = found(43), c = openCourt(s,'cockpit'), lord = s.bodies.find(b=>b.rank==='lord')!;
+  const cell = lord.home, other = clerkRegion(s.side,cell).find(i=>i!==cell)!;
+  c.seat = cell === 0 ? s.cells.length-1 : 0;
+  const normal = wordFar(s,cell);
+  c.grief[lord.id] = P.aggrieved;
+  assert.ok(wordFar(s,cell)>normal);
+  const clerk = c.clerks![0]!;
+  clerk.target = {kind:'cell',cell,posture:'peace'}; clerk.transit = 1;
+  assert.equal(peaceBetween(s,cell,other),false);
+  clerk.transit = 0;
+  assert.ok(peaceBetween(s,cell,other));
+  assert.equal(wordFar(s,cell),0);
+  assert.equal(peaceBetween(s,cell,-1),false);
+});
+
+test('a free tenant who actually departs leaves its manor and the lord remembers', async () => {
+  const {openCourt,setLaw,heardEverywhere} = await import('../sim/court/court.ts');
+  const {move} = await import('../sim/processes/move.ts');
+  const s = found(43), c = openCourt(s,'cockpit');
+  const manor = s.bonds.find(b=>b.way==='manor')!, tenant = s.bodies[manor.a]!;
+  setLaw(s,'movement','free'); heardEverywhere(s);
+  assert.equal(c.grief[manor.b] ?? 0,0);
+  tenant.goto = (tenant.home+1)%s.cells.length;
+  move(s,s);
+  assert.ok((c.grief[manor.b] ?? 0)>0);
+  assert.ok(!s.bonds.includes(manor));
+});
+
+test('one credit law carries independent bans and the maturity of new loans', async () => {
+  const {openCourt,setLaw,creditValue,creditTerm,heardEverywhere,statute} = await import('../sim/court/court.ts');
+  const s = found(43); openCourt(s,'cockpit');
+  setLaw(s,'credit',creditValue(['spoken','pledges'],26)); heardEverywhere(s);
+  assert.equal(creditTerm(s,0),26);
+  assert.equal(statute(s,'credit',0),'pledges+spoken@26');
+});
+
+test('older saves migrate the seat and travelling proclamations independently', async () => {
+  const {openCourt,migrateBoard} = await import('../sim/court/court.ts');
+  const s = found(43), c = openCourt(s,'cockpit'), pol=c.policy;
+  for (const word of [pol,...pol.sealed!]) {
+    Reflect.deleteProperty(word.laws,'woods');
+    word.laws.deferred='banned'; word.lawSetAt.deferred=5;
+    word.laws.tithe='capped'; word.lawSetAt.tithe=2;
+  }
+  pol.dials.debtTerm=26;
+  migrateBoard(s);
+  assert.equal(pol.laws.credit,'deferred@26');
+  assert.equal(pol.sealed![0]!.laws.credit,'deferred@52');
+  assert.equal(pol.laws.tithe,'0.05');
+  const once=JSON.stringify(pol); migrateBoard(s); assert.equal(JSON.stringify(pol),once);
 });
