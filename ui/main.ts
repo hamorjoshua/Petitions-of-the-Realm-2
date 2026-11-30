@@ -498,12 +498,12 @@ const DIALS: { key: keyof Dials; name: string; vals: (number | string)[]; show: 
   { key: 'bailiff', name: 'Bailiff posture', vals: ['light', 'regular', 'strict'], show: v => ({ light: 'Light', regular: 'Regular', strict: 'Strict inquest' })[v as string]!, hint: 'Light: twice a year, and they never take. Strict: every six weeks, and hidden shares and false claims are found out.' },
 ];
 const slots: Record<RealmSlot, [string, string]> = {
-  eyre: ['General Eyre', 'Hidden shares, false claims and dealing off the assize are found out, at a small cost in tallies.'],
+  eyre: ['General Eyre', 'Hidden shares, false claims and dealing off the assize are found out.'],
   inquest: ['Court of Inquest', 'Recover concealed shares and uncover fabricated debts.'],
   tallage: ['Pipe Roll & Tallage', 'Collect estate dues to retire tallies. The levy stirs grievances.'],
   stay: ['Writ of Stay', 'Suspend seizures and extra boon labour. Grievances ease and credit tightens.'],
   penance: ['Solemn Penance', 'Interdicts, stains, bans and fear of newcomers fade faster.'],
-  purveyance: ['Purveyance Office', 'Buy surplus estate grain on tallies for starving shires.']
+  purveyance: ['Purveyance Office', 'Lords and abbeys with grain to spare must deliver it to starving houses.']
 };
 const postures: Record<Posture, string> = { peace: 'Keep the Peace', commission: 'Purveyance & Commission', visitation: 'Visitation & Parley' };
 
@@ -589,7 +589,7 @@ function strip(): string {
     ${kpi('Souls', String(soulsNow()), soulsNow() / Math.max(1, soulsAtFirst), soulsNow() < soulsAtFirst / 3, '', 'souls')}
     ${kpi('Soil', soilNow().toFixed(2), soilNow() / Math.max(0.01, soilAtFirst), soilNow() < soilAtFirst * 0.6, '', 'soil')}
 
-    ${kpi('Tallies / Aggrieved', `<span class="${tal > 0 ? '' : 'soft'}">${fmt(tal)}</span> · <span class="${sore >= .8 * need ? 'bad' : ''}">${sore}</span>`, Math.max(tal / P.tallyLimit, sore / Math.max(1, hs.length)), tal > P.tallyLimit || sore >= need, 'tallies')}${tray}</div>${openGauge ? breakdown(openGauge) : ''}</header>`;
+    ${kpi('Aggrieved', `<span class="${sore >= .8 * need ? 'bad' : ''}">${sore}</span>`, sore / Math.max(1, hs.length), sore >= need)}${tray}</div></header>`;
 }
 
 /** The realm's dominant lord or body at each place, for borders and the jurisdiction lens. */
@@ -978,7 +978,7 @@ function dialsDeck(): string {
     ${pick('debtTerm', String(d.debtTerm), [['13', '13w'], ['26', '26w'], ['52', '52w'], ['104', '104w']], 'Debt Grace Term', `New loans get ${d.debtTerm} weeks. Existing debts keep their due dates. Longer terms chill lending.`)}
     ${pick('titheCeiling', String(d.titheCeiling), [['0', '0%'], ['0.05', '5%'], ['0.1', '10%'], ['0.15', '15%']], 'Tithe Ceiling', 'Caps the parish share at the next harvest. Cutting below the customary tenth angers priests.')}
     ${pick('sanctuaryTerm', String(d.sanctuaryTerm), [['0', 'None'], ['6', '6w (40 days)'], ['13', '13w'], ['-1', 'Indefinite']], 'Sanctuary Term', 'Checked at the next attempt to use force. Time runs from the first claim on that ground.')}
-    ${pick('tallageWeight', String(d.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Tallage / Purveyance Weight', 'Applies at the next staffed collection or requisition. Heavier levies stir greater grievances.')}
+    ${pick('tallageWeight', String(d.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Purveyance Weight', 'How much grain an estate must deliver to each starving house. Heavier takings stir greater grievance.')}
     <div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates immediately. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
     ${groups.map(([g, ids]) => {
       const open = document.querySelector<HTMLDetailsElement>(`details[data-rgroup="${g}"]`)?.open;
@@ -1000,14 +1000,14 @@ function clerksDeck(): string {
   const can = (Object.keys(LAW_WORDS) as LawKey[]).filter(k => pol.lawSetAt[k] >= 0 && !pol.inscribed[k]);
   const pool = royalClerks(s.court!);
   const effects: Record<RealmSlot, string> = {
-    eyre: `Find out hidden shares and dealing off the assize · adds ${(P.eyreCost/26).toFixed(1)} tallies/week`,
+    eyre: 'Find out hidden shares and dealing off the assize',
     inquest: 'Expose hidden dues & false claims · stirs local grief',
     tallage: 'Retire royal tallies · estates gain grievance',
     stay: 'Halt debt seizures & cool factions · chills new credit',
     penance: 'Fade interdicts, stains & bans · no material relief',
-    purveyance: 'Feed starving shires from rich estates · adds tallies & lord grief'
+    purveyance: 'Feed starving houses from rich estates · the estates hold it against you'
   };
-  return '<div class="office-board">' + (Object.keys(slots) as RealmSlot[]).map(slot => {
+  return '<div class="office-board">' + (Object.keys(slots) as RealmSlot[]).filter(slot => slot !== 'tallage').map(slot => {
     const k = pool.find(k => k.target.kind === 'slot' && k.target.slot === slot);
     const name = slots[slot][0];
     return `<button class="office-space" ${k ? `data-report="${k.id}"` : `data-slot="${slot}"`} ${!k && !pool.some(freeClerk) ? 'disabled' : ''} aria-label="${k ? 'Inspect' : 'Staff'} ${name}. ${effects[slot]}. ${k ? k.transit ? k.transit+' weeks until arrival' : 'In service' : '2 weeks travel'}"><span class="office-copy"><strong>${name}</strong><small>${effects[slot]}</small>${!k ? '<small>2w travel</small>' : ''}</span><span class="office-piece"><span class="office-socket">${k ? piece(k) : ''}</span>${k?.transit ? `<small>${k.transit}w</small>` : ''}</span></button>`;

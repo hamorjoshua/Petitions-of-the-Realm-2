@@ -39,6 +39,8 @@ export function openCourt(s: State, mode: Mode = 'regency'): Court {
   };
   const court: Court = { policy, writs: 3, tallies: 0, commissions: [], seat: s.bodies.find(b => b.alive && b.rank === 'bailiff')?.home ?? Math.floor(s.cells.length / 2), legitimacy: 5, reach: 5, collected: 0, precedent: {}, caprice: 0, standing: 5, docket: [], rules: [], grief: {}, seen: {}, next: 0, quiet: 0, declined: 0, chilled: 0, store, words: [], wordsKept: 0, wordsBroken: 0, store0: store.reduce((x, y) => x + y, 0) };
   s.court = court;
+  // The Chancery holds nothing of its own and levies nothing: it governs what others hold.
+  if (mode === 'cockpit') { court.store = court.store.map(() => 0); court.store0 = 0; policy.dials.grainShare = 0; policy.dials.timberShare = 0; }
   court.writs = writsMax(court);
   if (mode === 'cockpit') royalClerks(court);
   levies(s);
@@ -880,7 +882,7 @@ export const STATUTES: { key: LawKey; part: StatutePart; name: string; options: 
   { key: 'wardship', part: 'kin', name: 'Wardship', options: [['kin', 'Kin'], ['lord', 'Lord'], ['crown', 'Crown']], none: 'kin', effects: {
     kin: "A house of children keeps its stores under kin wardship.",
     lord: "Each season the nearest lord takes a quarter of a child household’s movable stores.",
-    crown: "Each season the Crown takes a fifth of a child household’s movable stores.",
+    crown: "Each season a fifth of a child household’s movable stores is taken in wardship and given to the houses with least to eat.",
   } },
   { key: 'dower', part: 'kin', name: 'Widow’s third', options: [['all', 'Keeps all'], ['third', 'Third'], ['reverts', 'Reverts']], none: 'all', effects: {
     all: "A surviving spouse keeps the household’s goods and holdings.",
@@ -912,7 +914,7 @@ export const STATUTES: { key: LawKey; part: StatutePart; name: string; options: 
   } },
   { key: 'hoarding', part: 'trade', name: 'Forestalling & hoarding', options: [['allowed', 'Allowed'], ['fined', 'Fined'], ['seizable', 'Seizable']], none: 'allowed', effects: {
     allowed: "Houses can keep their food reserves during a widespread shortage.",
-    fined: "In dearth, a house with half a year of food forfeits a fifth of its grain to the Crown.",
+    fined: "In dearth, a house with half a year of food forfeits a fifth of its grain, which goes to the houses with least to eat.",
     seizable: "In dearth, a fifth of a well-stocked house’s grain goes to hungry neighbors.",
   } },
   { key: 'sumptuary', part: 'trade', name: 'Sumptuary law', options: [['open', 'Open'], ['restricted', 'Lords & clergy']], none: 'open', effects: {
@@ -1037,6 +1039,14 @@ export function levies(s: State): void {
 /** What share of the tithe the Crown takes. */
 export const titheSkim = (s: State): number => { const pol = s.court?.policy; return !pol || pol.mode !== 'cockpit' || pol.weak ? 0 : pol.dials.tithe === 'taxed' ? 0.5 : pol.dials.tithe === 'shared' ? 0.25 : 0; };
 /** What the Crown takes of a trade between two places, and puts in its store. */
+/** The Chancery keeps no store. What comes to the Crown in fines, forfeits and its part of the tithe goes out the same
+ *  week, to the three houses with least to eat. */
+function almsOut(s: State, c: Court): void {
+  if (storeOf(c) < 1e-6) return;
+  const food = BY_HARM[0]!;
+  const poor = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && !b.rank).map(b => [b, cover(b.store, askAhead(s, b))[food]!] as const).sort((x, y) => x[1] - y[1] || x[0].id - y[0].id).slice(0, 3);
+  for (let k = 0; k < NK; k++) { const q = c.store[k]!; if (q <= 0) continue; for (const [b] of poor) b.store[k] = b.store[k]! + q / poor.length; if (poor.length) c.store[k] = 0; }
+}
 export function tollOn(s: State, a: number, b: number): number {
   const pol = s.court?.policy;
   if (!pol || pol.mode !== 'cockpit' || pol.weak || !pol.dials.toll) return 0;
@@ -1052,9 +1062,7 @@ export function toCrown(s: State, k: number, q: number, why: string): void {
 /** The Chancery's writs each season. */
 export const writsMax = (_c: Court): number => 4;
 const spendWrit = (c: Court): boolean => { const n = c.writs ?? writsMax(c); if (n < 1) return false; c.writs = n - 1; return true; };
-/** A King who owes past his limit has no credit: nobody delivers or serves on his tally until he has paid some of it down. */
-const credit = (c: Court): boolean => (c.tallies ?? 0) < P.tallyLimit;
-const tally = (s: State, c: Court, q: number, why: string): void => { const was = c.tallies ?? 0; c.tallies = Math.max(0, was + q); note(s, c, 'tallies', c.tallies - was, why); };
+const tally = (s: State, c: Court, q: number, why: string): void => { if (c.policy.mode === 'cockpit') return; const was = c.tallies ?? 0; c.tallies = Math.max(0, was + q); note(s, c, 'tallies', c.tallies - was, why); };
 /** The power a writ for a place is addressed to: its lord, parish or body; else the nearest lord; else its foremost house. */
 export function powerAt(s: State, cell: number): Body | undefined {
   const d = designationAt(s,cell);
@@ -1301,7 +1309,7 @@ interface Deliveries { houses: number; grain: number; tallies: number; short: nu
 const emptyDeliveries = (): Deliveries => ({ houses: 0, grain: 0, tallies: 0, short: 0 });
 function deliveryReport(d: Deliveries): string {
   if (!d.houses) return d.short ? 'No estate had enough surplus grain.' : 'No households below the food threshold.';
-  return `Delivered ${d.grain.toFixed(1)} grain to ${d.houses} household${d.houses === 1 ? '' : 's'} on ${d.tallies.toFixed(1)} tallies.`;
+  return `Had ${d.grain.toFixed(1)} grain delivered to ${d.houses} household${d.houses === 1 ? '' : 's'} from estates with grain to spare.`;
 }
 function deliveryHeadline(d: Deliveries): string | undefined {
   return d.houses ? `Purveyance delivered ${d.grain.toFixed(1)} grain.` : undefined;
@@ -1321,7 +1329,7 @@ function requisition(s: State, c: Court, cell: number, floor: number, deliveries
       const weight = c.policy.dials.tallageWeight ?? 1;
       const want = (3 * weight * ahead[food]! * Kn[gk]!.use) / Kn[gk]!.serves[food]!;
       const sup = suppliers.find(x => x.id !== b.id && x.store[gk]! >= want * 1.5);
-      if (!sup || !credit(c)) continue;
+      if (!sup) continue;
       sup.store[gk] = sup.store[gk]! - want; b.store[gk] = b.store[gk]! + want;
       deliveries.houses++; deliveries.grain += want; deliveries.tallies += want * rateOf(s, gk);
       tally(s, c, want * rateOf(s, gk), 'purveyance');
@@ -1337,7 +1345,6 @@ export function royalClerks(c: Court): Clerk[] {
 }
 
 export function staffed(c: Court | undefined, slot: RealmSlot): boolean {
-  if (slot === 'eyre' && c && !credit(c)) return false;
   return !!c?.clerks?.some(k => !k.transit && k.target.kind === 'slot' && k.target.slot === slot);
 }
 
@@ -1415,9 +1422,8 @@ function clerksWeek(s: State, c: Court): void {
     if (k.transit || k.target.kind !== 'slot') continue;
     switch (k.target.slot) {
       case 'eyre':
-        if (!credit(c)) { recordWork(k, s.t, 'The justices would not ride on an unpaid tally.'); break; }
         tally(s, c, P.eyreCost / 26, 'the royal eyre');
-        recordWork(k, s.t, `Held the eyre on ${(P.eyreCost / 26).toFixed(1)} tallies.`, `Eyre issued ${(P.eyreCost / 26).toFixed(1)} tallies.`);
+        recordWork(k, s.t, 'The justices rode their circuit.');
         break;
       case 'tallage': {
         const before = c.tallies ?? 0;
@@ -1637,21 +1643,7 @@ function policyWeek(s: State, c: Court): void {
     statutesSeason(s, c);
   }
   const idx = hearthIndex(s);
-  // Relief from the Crown's store for houses below the floor; the granaries open wider while ordered.
   let st1 = storeOf(c);
-  const floor = pol.dials.relief === 'want' ? P.short : pol.dials.relief === 'starving' ? P.dire : -1;
-  if (floor > 0 && !pol.weak) {
-    let n = 3;
-    const want: [Body, number, number][] = [];
-    for (const b of s.bodies) {
-      if (!b.alive || b.parts.length || !b.members.length || b.rank) continue;
-      const cov = cover(b.store, askAhead(s, b));
-      for (let k = 0; k < NN; k++) if (NEEDS[k]!.harm >= 0.5 && cov[k]! < floor) { want.push([b, k, cov[k]!]); break; }
-    }
-    want.sort((x, y) => x[2] - y[2] || x[0].id - y[0].id);
-    for (const [b, need] of want) { if (n <= 0) break; const q = relieve(s, c, b, need); if (q > 0) { n--; rec(s, 'judge', { a: b.id, q, need, way: 'relief by the floor' }); } }
-  }
-  note(s, c, 'store', storeOf(c) - st1, 'the relief floor'); st1 = storeOf(c);
   // A strict posture, or the eyre: false claims are found out, and what was kept back from the Crown is paid.
   const strict = pol.dials.bailiff === 'strict', eyre = staffed(c, 'eyre');
   if (strict && !pol.weak) gauge(s, c, 'reach', -0.01, 'strict bailiffs');
@@ -1690,20 +1682,6 @@ function policyWeek(s: State, c: Court): void {
       if (T?.alive && cover(T.store, askAhead(s, T)).some((x, k) => NEEDS[k]!.harm >= 0.5 && x < P.short)) grieve(c, T.id, P.harmPaid);
     }
   }
-  // The seasonal budget: a share of the store spent on relief for the neediest, on the bailiffs' reach, and on the parishes' goodwill.
-  const bud = pol.dials.budget;
-  if (bud.spend > 0 && s.t % 13 === 0 && !pol.weak) {
-    const total = storeOf(c), spend = (total * bud.spend) / 100;
-    if (spend > 1) {
-      {
-        let left = spend;
-        const want: [Body, number, number][] = [];
-        for (const b of s.bodies) { if (!b.alive || b.parts.length || !b.members.length || b.rank) continue; const cov = cover(b.store, askAhead(s, b)); for (let n = 0; n < NN; n++) if (NEEDS[n]!.harm >= 0.5 && cov[n]! < P.short) { want.push([b, n, cov[n]!]); break; } }
-        want.sort((x, y) => x[2] - y[2] || x[0].id - y[0].id);
-        for (const [b, need] of want) { if (left <= 0) break; left -= relieve(s, c, b, need); }
-      }
-    }
-  }
   // The boon cap: a low one pleases tenants and galls lords; the tithe, if the Crown takes of it, costs it the church's goodwill.
   if (s.t % 13 === 0 && !pol.weak) {
     const cap = pol.dials.boonCap;
@@ -1721,6 +1699,8 @@ function policyWeek(s: State, c: Court): void {
   note(s, c, 'store', storeOf(c) - st1, 'the budget');
   // The Chancery is never set aside wholesale: each house heeds it or does not. (Realms kept from before may carry the mark.)
   pol.weak = false;
+  if (pol.dials.grainShare || pol.dials.timberShare) { pol.dials.grainShare = 0; pol.dials.timberShare = 0; levies(s); }
+  almsOut(s, c);
 }
 
 /** The rule that settles a matter below, if there is one answer to it. */
@@ -2161,6 +2141,7 @@ export function hear(s: State, rulings: Ruling[]): void {
   }
   note(s, c, 'store', storeOf(c) - stH, 'your rulings');
   // What the Crown has laid by spoils like anything else. The regent's word falls due: kept out of the store, or broken before everyone.
+  if (c.policy.mode === 'cockpit') almsOut(s, c);
   let st0 = storeOf(c);
   for (let k = 0; k < NK; k++) c.store[k] = c.store[k]! * (1 - Kn[k]!.keep);
   note(s, c, 'store', storeOf(c) - st0, 'spoilage');
@@ -2182,7 +2163,7 @@ export function hear(s: State, rulings: Ruling[]): void {
   // from those with most, and pay nothing: a taking like any other, and the court's own.
   st0 = storeOf(c);
   const live2 = c.policy.mode !== 'regency', round = live2 ? ({ light: 26, regular: 13, strict: 6 } as const)[c.policy.dials.bailiff] : 1;
-  const low = c.store.reduce((x, y) => x + y, 0) < 0.5 * c.store0 && s.t % (live2 ? round : 13) === 0 && !(live2 && c.policy.dials.bailiff === 'light');
+  const low = !live2 && c.store.reduce((x, y) => x + y, 0) < 0.5 * c.store0 && s.t % (live2 ? round : 13) === 0 && !(live2 && c.policy.dials.bailiff === 'light');
   for (const b of s.bodies) {
     if (!b.alive || b.rank !== 'bailiff' || c.policy.weak || s.t % round !== 0) continue;
     for (let k = 0; k < NK; k++) { const up = Math.min(b.owedUp[k] ?? 0, b.store[k]!); if (up > 0) { c.collected += up; b.store[k] = b.store[k]! - up; c.store[k] = c.store[k]! + up; } }

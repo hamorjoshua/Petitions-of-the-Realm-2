@@ -244,9 +244,25 @@ test('posted clerks keep four weekly accounts and start a fresh record on reassi
   assert.equal(clerk.reports?.length, 0);
   for (let i = 0; i < 6; i++) { s.t++; hear(s, []); }
   assert.deepEqual(clerk.reports?.map(r => r.week), [s.t-3, s.t-2, s.t-1, s.t]);
-  assert.match(clerk.reports![3]!.text, /tallies/);
+  assert.match(clerk.reports![3]!.text, /circuit/);
   assert.ok(postClerk(s, clerk.id, {kind: 'idle'}));
   assert.equal(clerk.reports?.length, 0);
+});
+
+test('the Chancery keeps no store: nothing is levied, and what it takes goes out the same week to the hungriest', async () => {
+  const { openCourt, hear, toCrown } = await import('../sim/court/court.ts');
+  const { KINDS } = await import('../sim/tables.ts');
+  const s = found(3), c = openCourt(s, 'cockpit'), gk = KINDS.findIndex(k => k.id === 'grain');
+  const sum = () => c.store.reduce((a, b) => a + b, 0);
+  assert.equal(sum(), 0);
+  assert.equal(c.policy.dials.grainShare, 0);
+  const held = () => s.bodies.reduce((a, b) => a + (b.alive ? b.store[gk]! : 0), 0), before = held();
+  toCrown(s, gk, 50, 'a fine'); hear(s, []);
+  assert.equal(sum(), 0);
+  assert.ok(Math.abs(held() - before - 50) < 1e-6, 'the fine is in the houses, not laid by');
+  for (let w = 0; w < 30; w++) { s.t++; hear(s, []); }
+  assert.equal(sum(), 0);
+  assert.equal(c.tallies ?? 0, 0);
 });
 
 test('appointing a warden settles his grievance, and moves no score', async () => {
