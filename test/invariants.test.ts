@@ -193,10 +193,10 @@ test('a stay of debts halts seizures and forfeits until its clerk is recalled', 
 test('by the lord’s bushel, what a debtor cannot pay stays owing', async () => {
   const { bond, head } = await import('../sim/util.ts');
   const { bind } = await import('../sim/processes/bind.ts');
-  const { openCourt } = await import('../sim/court/court.ts');
+  const { openCourt, heardEverywhere } = await import('../sim/court/court.ts');
   const s = found(3);
   const c = openCourt(s, 'cockpit');
-  c.policy.dials.measure = 'lords';
+  c.policy.dials.measure = 'lords'; heardEverywhere(s);
   const hs = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length);
   const [D, C] = [hs[0]!, hs[1]!];
   head(s, D)!.scruple = 0.95;
@@ -249,20 +249,41 @@ test('posted clerks keep four weekly accounts and start a fresh record on reassi
   assert.equal(clerk.reports?.length, 0);
 });
 
-test('the Chancery keeps no store: nothing is levied, and what it takes goes out the same week to the hungriest', async () => {
+test('the Chancery keeps no store: nothing is levied, and fines wait with the bailiffs for the quarter day', async () => {
   const { openCourt, hear, toCrown } = await import('../sim/court/court.ts');
   const { KINDS } = await import('../sim/tables.ts');
   const s = found(3), c = openCourt(s, 'cockpit'), gk = KINDS.findIndex(k => k.id === 'grain');
   const sum = () => c.store.reduce((a, b) => a + b, 0);
   assert.equal(sum(), 0);
   assert.equal(c.policy.dials.grainShare, 0);
+  s.t = 1; hear(s, []);
   const held = () => s.bodies.reduce((a, b) => a + (b.alive ? b.store[gk]! : 0), 0), before = held();
-  toCrown(s, gk, 50, 'a fine'); hear(s, []);
-  assert.equal(sum(), 0);
-  assert.ok(Math.abs(held() - before - 50) < 1e-6, 'the fine is in the houses, not laid by');
-  for (let w = 0; w < 30; w++) { s.t++; hear(s, []); }
-  assert.equal(sum(), 0);
+  toCrown(s, gk, 50, 'a fine');
+  for (s.t = 2; s.t < 13; s.t++) hear(s, []);
+  assert.ok(sum() > 0 && sum() <= 50, 'before the quarter day the fine lies with the bailiffs, spoiling');
+  assert.equal(held(), before, 'and no house has had any of it');
+  const lying = sum();
+  hear(s, []);
+  assert.equal(sum(), 0, 'on the quarter day it goes out');
+  assert.ok(held() > before && held() - before <= lying + 1e-6);
   assert.equal(c.tallies ?? 0, 0);
+});
+
+test('the Crown’s word travels: a place far from the seat lives under the old law for longer', async () => {
+  const { openCourt, hear, setLaw, statute, wordFar } = await import('../sim/court/court.ts');
+  const { P } = await import('../sim/tables.ts');
+  const s = found(3), c = openCourt(s, 'cockpit'), seat = c.seat!;
+  const far = s.cells.map((_, i) => i).sort((a, b) => wordFar(s, b) - wordFar(s, a))[0]!, d = wordFar(s, far);
+  assert.ok(d >= 3);
+  setLaw(s, 'forest', 'stinted'); hear(s, []);
+  s.t++;
+  assert.equal(statute(s, 'forest', seat), 'stinted', 'the seat knows within the week');
+  assert.equal(statute(s, 'forest', far), 'free', 'the far corner does not yet');
+  s.t += P.wordPace * d;
+  assert.equal(statute(s, 'forest', far), 'stinted', 'and does once the word has had time to travel');
+  assert.ok(c.clerks!.length > 0);
+  s.t -= P.wordPace * d; c.clerks![0]!.target = { kind: 'cell', cell: far, posture: 'peace' }; c.clerks![0]!.transit = 0;
+  assert.equal(statute(s, 'forest', far), 'stinted', 'a clerk posted there carries it');
 });
 
 test('appointing a warden settles his grievance, and moves no score', async () => {
@@ -371,14 +392,14 @@ test('every selectable statute has an explanation in one of the five sections', 
 });
 
 test('statute counters record enforcement, ignore a weak Crown and roll once per year', async () => {
-  const { openCourt, setLaw, hitStatute, rollStatuteYear, workBarred } = await import('../sim/court/court.ts');
+  const { openCourt, setLaw, hitStatute, rollStatuteYear, workBarred, heardEverywhere } = await import('../sim/court/court.ts');
   const { Rc, Kn } = await import('../sim/tables.ts');
   const { head } = await import('../sim/util.ts');
   const s = found(3), c = openCourt(s,'cockpit'), p = c.policy;
   const b = s.bodies.find(x=>x.alive && !x.rank && head(s,x))!;
   head(s,b)!.scruple = 1;
   const recipe = Rc.find(r=>r.out.some(([k])=>Kn[k]!.lux))!;
-  setLaw(s,'sumptuary','restricted');
+  setLaw(s,'sumptuary','restricted'); heardEverywhere(s);
   assert.ok(workBarred(s,b,b.home,recipe));
   assert.equal(p.statuteHits.sumptuary,1);
   p.weak = true;
@@ -417,7 +438,7 @@ test('nothing replenishes itself: worn soil stays worn, and a stripped stock gro
 
 test('a stinted forest spares any living stock run thin', async () => {
   const { head } = await import('../sim/util.ts');
-  const { openCourt, setLaw, workBarred } = await import('../sim/court/court.ts');
+  const { openCourt, setLaw, workBarred, heardEverywhere } = await import('../sim/court/court.ts');
   const { Rc, St } = await import('../sim/tables.ts');
   const s = found(3);
   openCourt(s, 'cockpit');
@@ -426,7 +447,7 @@ test('a stinted forest spares any living stock run thin', async () => {
   head(s, b)!.scruple = 0.9;
   s.cells[cell]!.stock[shoal] = St[shoal]!.thin / 2;
   assert.ok(!workBarred(s, b, cell, netting), 'with no assize laid down, a thin shoal may be fished');
-  setLaw(s, 'forest', 'stinted');
+  setLaw(s, 'forest', 'stinted'); heardEverywhere(s);
   assert.ok(workBarred(s, b, cell, netting), 'under a stinted forest it may not');
   s.cells[cell]!.stock[shoal] = St[shoal]!.thin * 2;
   assert.ok(!workBarred(s, b, cell, netting), 'a shoal standing well may');

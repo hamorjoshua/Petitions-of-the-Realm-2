@@ -226,6 +226,8 @@ export interface Policy {
   /** When each law was last laid down (-1: never; a law never laid down settles nothing), whether it is on the roll, and what it has settled. */
   lawSetAt: Record<LawKey, number>; inscribed: Record<LawKey, boolean>; lawHits: Record<LawKey, number>;
   dials: Dials;
+  /** The Crown's word as it stood at each change, oldest first. Word travels: a place lives under the last that has reached it. */
+  sealed?: { t: number; laws: Laws; lawSetAt: Record<LawKey, number>; dials: Dials }[];
   /** Weeks each ordinance has left to run. */
   mode: Mode;
   /** The Crown has lost its hold: laws go unheeded and bailiffs send nothing up until it recovers. */

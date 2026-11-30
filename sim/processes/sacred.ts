@@ -32,7 +32,7 @@ export function sacred(s: State): void {
     const heads = hs.map(b => head(s, b)).filter(h => h !== undefined);
     if (!heads.length || heads.reduce((x, h) => x + h!.credulous, 0) / heads.length < 0.55) continue;
     const keeper = hs.sort((x, y) => y.store.reduce((a, q) => a + q, 0) - x.store.reduce((a, q) => a + q, 0))[0]!;
-    if (statute(s, 'shrines') === 'suppressed' && obeys(s, keeper, i)) { hitStatute(s,'shrines'); continue; }
+    if (statute(s, 'shrines', i) === 'suppressed' && obeys(s, keeper, i)) { hitStatute(s,'shrines'); continue; }
     c.shrine = { of: keeper.id, since: s.t, sanctioned: false, to: -1 };
     rec(s, 'shrine', { a: keeper.id, cell: i });
   }

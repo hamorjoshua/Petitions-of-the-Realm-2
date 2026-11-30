@@ -186,6 +186,8 @@ export const P = {
    *  (broodRate: about eight years), and where the breeding stock is gone, here and beside, nothing comes back at all.
    *  So a realm lives on what it inherited, and declines as it draws that down. */
   healFloor: 0.75, broodRate: 0.0024,
+  /** Weeks the Crown's word takes to travel one place, from its seat or from a clerk posted in the country. */
+  wordPace: 2,
   age0: 0.01, ageFrom: 60, ageRate: 8, infant: 0.05, infantSpan: 26,
   workFrom: 7, workFull: 16, workWane: 55, workEnd: 80,
   eatLeast: 0.4, eatFull: 14,

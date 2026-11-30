@@ -5,7 +5,7 @@ import { designationAt } from '../regions.ts';
 import { BY_HARM, Kn, NEEDS, NK, NN, P, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
 import { around, bond, leaves, living, sheltered, setTie, dist, head, holdsByCell, kinOf, might, muster, rec, served as remember, struggle, tie, top, warm } from '../util.ts';
-import { hitStatute, obeys, staffed, measureOf, rateOf, statute } from '../court/court.ts';
+import { hitStatute, obeys, staffed, measureOf, rateOf, statute, dialAt } from '../court/court.ts';
 import type { Body, Bond, Person, State } from '../types.ts';
 
 /** The needs a kind serves, for saying why someone's cover fell. */
@@ -37,7 +37,7 @@ export function bind(s: State): void {
     // A tenant in want is not called to the lord's fields: the lord takes its spare days, not the ones it lives by.
     const tc = cover(T.store, askAhead(s, T));
     if (BY_HARM.some(n => NEEDS[n]!.harm >= 0.5 && tc[n]! < P.short)) continue;
-    const cap = s.court?.policy.mode === 'cockpit' ? (s.court.policy.dials.boonCap >= 6 ? Infinity : s.court.policy.dials.boonCap) : P.boonMax;
+    const cap = s.court?.policy.mode === 'cockpit' ? (dialAt(s, 'boonCap', T.home) >= 6 ? Infinity : dialAt(s, 'boonCap', T.home)) : P.boonMax;
     const drawn = boonDays.get(T.id) ?? 0;
     const d = Math.min(asked, 0.5 * muster(s, T), cap - drawn);
     if (d <= 0) continue;
@@ -69,7 +69,7 @@ export function bind(s: State): void {
   for (const u of s.uses) {
     const over = holds.get(u.cell) ?? [];
     let h = over.find(x => x.a === u.body);
-    const enc = statute(s, 'enclosure'), U = s.bodies[u.body]!;
+    const enc = statute(s, 'enclosure', u.cell), U = s.bodies[u.body]!;
     // Protected commons: use makes no new holding but on a house's own ground. A lord may enclose ground held but left idle.
     if (!h && enc === 'protect' && u.cell !== U.home && obeys(s, U, u.cell)) { hitStatute(s,'enclosure'); continue; }
     if (!h && enc === 'enclose' && U.rank === 'lord') { const idle = over.find(x => x.basis !== 'vow' && s.t - x.used >= P.idle); if (idle) { hitStatute(s,'enclosure'); idle.a = U.id; idle.basis = 'word'; idle.used = s.t; rec(s, 'take', { a: U.id, b: -1, cell: u.cell, kind2: -4 }); h = idle; } }
@@ -102,7 +102,7 @@ export function bind(s: State): void {
   // A debt is paid by the realm's measure: the lord's bushel takes more, the small measure less.
   // What cannot be paid by the measure stays owing, in the debt's own reckoning.
   const pay = (bd: Bond, D: Body, C: Body): void => {
-    const m = measureOf(s), due = bd.q * m, q = Math.min(D.store[bd.kind]!, due);
+    const m = measureOf(s, D.home), due = bd.q * m, q = Math.min(D.store[bd.kind]!, due);
     D.store[bd.kind] = D.store[bd.kind]! - q;
     C.store[bd.kind] = C.store[bd.kind]! + q;
     const short = (due - q) / m;
@@ -237,7 +237,7 @@ export function bind(s: State): void {
     for (const w of around(women, s.side, mb.home, P.far)) {
       if (!w.alive || w.sex !== 1 || w.spouse >= 0 || taken.has(w.id)) continue;
       // Merchet: marriage only near at hand, or never across two lords' lands.
-      const wed = statute(s, 'marriage'), wb0 = s.bodies[w.body]!, lordA = top(s, mb), lordB = top(s, wb0);
+      const wb0 = s.bodies[w.body]!, wed = statute(s, 'marriage', wb0.home), lordA = top(s, mb), lordB = top(s, wb0);
       const prohibited = (wed === 'local' && dist(s.side, mb.home, wb0.home) > P.reach)
         || (wed === 'barred' && lordA.id !== lordB.id && (lordA.rank === 'lord' || lordB.rank === 'lord'));
 
@@ -256,7 +256,7 @@ export function bind(s: State): void {
     taken.add(best);
     m.spouse = w.id; w.spouse = m.id;
     // By the lord's leave: the bride's house pays him a fine, a twentieth of what it holds.
-    if (statute(s, 'marriage') === 'leave') { const wb1 = s.bodies[w.body]!, Lr = top(s, wb1); if (Lr.rank === 'lord' && Lr !== wb1 && obeys(s, wb1, wb1.home)) { hitStatute(s,'marriage'); for (let k = 0; k < wb1.store.length; k++) { const q = wb1.store[k]! * 0.05; wb1.store[k] = wb1.store[k]! - q; Lr.store[k] = Lr.store[k]! + q; } } }
+    if (statute(s, 'marriage', s.bodies[w.body]!.home) === 'leave') { const wb1 = s.bodies[w.body]!, Lr = top(s, wb1); if (Lr.rank === 'lord' && Lr !== wb1 && obeys(s, wb1, wb1.home)) { hitStatute(s,'marriage'); for (let k = 0; k < wb1.store.length; k++) { const q = wb1.store[k]! * 0.05; wb1.store[k] = wb1.store[k]! - q; Lr.store[k] = Lr.store[k]! + q; } } }
     bond(s, { about: 'person', a: m.id, b: w.id, basis: 'word' });
     rec(s, 'wed', { a: m.id, b: w.id, cell: mb.home });
   }

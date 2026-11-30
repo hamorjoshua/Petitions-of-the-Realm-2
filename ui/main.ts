@@ -12,7 +12,7 @@ import { grown, head, top } from '../sim/util.ts';
 import { Readers, wayWords } from '../readers/readers.ts';
 import { placeName } from '../readers/names.ts';
 import { boardWater, connected, designationAt, neighbors } from '../sim/regions.ts';
-import { sealDesignation, revokeDesignation, inscribeDesignation, charterLimit, charterHolder } from '../sim/court/court.ts';
+import { sealDesignation, revokeDesignation, inscribeDesignation, charterLimit, charterHolder, wordFar } from '../sim/court/court.ts';
 import type { DesignationKind } from '../sim/types.ts';
 import type { Body, Bond, Dials, LawKey, Mode, Petition, PowerAct, State, WorkKey } from '../sim/types.ts';
 
@@ -909,12 +909,18 @@ function chronicleView(): string {
     <ul class="list chron">${all.map(x => `<li class="${x.era ? 'era' : x.watch ? 'watch' : x.major ? 'major' : ''}"><span class="label">Y${Math.floor(x.t / 52) + 1}·W${(x.t % 52) + 1}</span> ${x.text}${x.why ? `<div class="small soft">because ${esc(named(x.why))}</div>` : ''}</li>`).join('') || '<li class="soft">Nothing yet. Let time run.</li>'}</ul>`;
 }
 
+/** How many weeks the Crown's word takes to reach the farthest house. */
+function wordWeeks(): number {
+  const homes = new Set(s.bodies.filter(b => b.alive && b.members.length).map(b => b.home));
+  return Math.round(P.wordPace * Math.max(0, ...[...homes].map(i => wordFar(s, i))));
+}
+const wordNote = (): string => `<p class="small soft schedule-note">Your word travels ${P.wordPace} weeks a place, from your seat and from clerks posted in the country. The farthest houses hear a change in about ${wordWeeks()} weeks; until then they live under the old one.</p>`;
 function lawsDeck(): string {
   const pol = s.court!.policy;
   const charters = pol.designations ?? [], limit = charterLimit(s.court!);
   const charterList = `<section class="laws-charters"><button class="charter-draw" data-charter="toggle">+ Draw a Charter (${charters.length}/${limit})</button>
     ${charters.map(d => `<div class="charter-row"><span>${esc(d.name)}</span><button class="alink" data-charter="revoke" data-charter-id="${d.id}" aria-label="Revoke ${esc(d.name)}">Revoke</button></div>`).join('')}</section>`;
-  return charterList + (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
+  return wordNote() + charterList + (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
     const rows = STATUTES.filter(row => row.part === part), section = STATUTE_PARTS[part];
     const count = rows.filter(row => pol.lawSetAt[row.key] >= 0 && pol.laws[row.key] !== row.none).length;
     const open = document.querySelector<HTMLDetailsElement>(`details[data-part="${part}"]`)?.open;
@@ -972,7 +978,7 @@ function dialsDeck(): string {
       <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"><small class="rate-tag">${rateTag(rate)}</small></div>`;
   };
   const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${dialEffects[key]?.[cur] ?? hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
-  return `<div class="label">Royal measure</div>${pick('measure', d.measure ?? 'kings', [['lords', 'Lord’s bushel'], ['kings', 'King’s standard'], ['small', 'Small']], 'Weights & measures', 'Applies when the next debt or harvest share is paid.')}
+  return `${wordNote()}<div class="label">Royal measure</div>${pick('measure', d.measure ?? 'kings', [['lords', 'Lord’s bushel'], ['kings', 'King’s standard'], ['small', 'Small']], 'Weights & measures', 'Applies when the next debt or harvest share is paid.')}
     ${pick('boonCap', String(d.boonCap), [['0', '0d'], ['1', '1d'], ['2', '2d'], ['3', '3d'], ['6', 'Unchecked']], 'Lord’s boon-work cap', 'Applies at the next weekly labour call. A low cap relieves tenants and angers lords.')}
     ${pick('bloodPrice', String(d.bloodPrice), [['0.5', '0.5×'], ['1', '1.0×'], ['1.5', '1.5×'], ['2', '2.0×']], 'Wergild / Blood-Price', 'Sets compensation at the next violent death. Higher prices discourage violent takings.')}
     ${pick('debtTerm', String(d.debtTerm), [['13', '13w'], ['26', '26w'], ['52', '52w'], ['104', '104w']], 'Debt Grace Term', `New loans get ${d.debtTerm} weeks. Existing debts keep their due dates. Longer terms chill lending.`)}
@@ -1379,7 +1385,7 @@ function cockpitClick(b: HTMLButtonElement): boolean {
   if (b.dataset.goto !== undefined) { selectTile(Number(b.dataset.goto)); return true; }
   if (b.dataset.major !== undefined) { majorOnly = b.dataset.major === '1'; paint(); return true; }
   if (!c) return false;
-  if (b.dataset.law) { const [k, v] = b.dataset.law.split(':') as [LawKey, string]; const leg0 = c.legitimacy; setLaw(s, k, v as never); if (c.legitimacy < leg0) doFlash({ legitimacy: 'bad' }); feed.push({ t: s.t, text: `You laid down the law: <strong>${LAW_WORDS[k][0]}: ${LAW_WORDS[k][1].find(x => x[0] === v)![1]}</strong>.`, major: true }); paint(); return true; }
+  if (b.dataset.law) { const [k, v] = b.dataset.law.split(':') as [LawKey, string]; const leg0 = c.legitimacy; setLaw(s, k, v as never); if (c.legitimacy < leg0) doFlash({ legitimacy: 'bad' }); feed.push({ t: s.t, text: `You laid down the law: <strong>${LAW_WORDS[k][0]}: ${LAW_WORDS[k][1].find(x => x[0] === v)![1]}</strong>. The farthest houses will hear in about ${wordWeeks()} weeks.`, major: true }); paint(); return true; }
   if (b.dataset.dial) { const [k, d] = b.dataset.dial.split(':') as [keyof Dials, string]; const x = DIALS.find(y => y.key === k)!, i = x.vals.indexOf((c.policy.dials as any)[k]) + Number(d); if (i >= 0 && i < x.vals.length) { setDial(s, k, x.vals[i] as never); doFlash(k === 'tithe' ? { tallies: 'good', legitimacy: 'bad' } : k === 'grainShare' || k === 'timberShare' || k === 'toll' ? { tallies: Number(d) > 0 ? 'good' : 'warn' } : k === 'relief' ? { tallies: 'warn' } : k === 'bailiff' ? (x.vals[i] === 'strict' ? { tallies: 'good', reach: 'bad' } : {}) : {}); } paint(); return true; }
   if (b.dataset.dial2) {
     const [key, v] = b.dataset.dial2.split(':') as [string, string];

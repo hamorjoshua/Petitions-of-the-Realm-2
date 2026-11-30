@@ -40,7 +40,7 @@ export function openCourt(s: State, mode: Mode = 'regency'): Court {
   const court: Court = { policy, writs: 3, tallies: 0, commissions: [], seat: s.bodies.find(b => b.alive && b.rank === 'bailiff')?.home ?? Math.floor(s.cells.length / 2), legitimacy: 5, reach: 5, collected: 0, precedent: {}, caprice: 0, standing: 5, docket: [], rules: [], grief: {}, seen: {}, next: 0, quiet: 0, declined: 0, chilled: 0, store, words: [], wordsKept: 0, wordsBroken: 0, store0: store.reduce((x, y) => x + y, 0) };
   s.court = court;
   // The Chancery holds nothing of its own and levies nothing: it governs what others hold.
-  if (mode === 'cockpit') { court.store = court.store.map(() => 0); court.store0 = 0; policy.dials.grainShare = 0; policy.dials.timberShare = 0; }
+  if (mode === 'cockpit') { court.store = court.store.map(() => 0); court.store0 = 0; policy.dials.grainShare = 0; policy.dials.timberShare = 0; sealWord(s, policy); }
   court.writs = writsMax(court);
   if (mode === 'cockpit') royalClerks(court);
   levies(s);
@@ -984,13 +984,43 @@ export function hitStatute(s: State, key: LawKey, n = 1): void {
   p.statuteHits[key] = (p.statuteHits[key] ?? 0) + n;
 }
 
-export function statute(s: State, key: LawKey): string {
+/** How far a place is from the Crown's word: from its seat, or from a clerk posted in the country, whichever is nearer. */
+export function wordFar(s: State, at?: number): number {
+  const c = s.court;
+  if (!c || c.seat === undefined) return 0;
+  if (at === undefined) return s.side / 2;
+  let d = dist(s.side, c.seat, at);
+  for (const k of c.clerks ?? []) if (!k.transit && k.target.kind === 'cell') d = Math.min(d, dist(s.side, k.target.cell, at));
+  return d;
+}
+/** The Crown's word as a place knows it: the last change old enough to have travelled there. With no place given,
+ *  the middle of the realm. Until the first word arrives, what stood before. */
+function known(s: State, at?: number): { laws: Laws; lawSetAt: Record<LawKey, number>; dials: Dials } {
+  const pol = s.court!.policy, list = pol.sealed;
+  if (!list?.length) return pol;
+  const by = s.t - P.wordPace * wordFar(s, at);
+  for (let i = list.length - 1; i > 0; i--) if (list[i]!.t <= by) return list[i]!;
+  return list[0]!;
+}
+/** Seal the Crown's word when it has changed, and forget what every place has long since heard. */
+function sealWord(s: State, pol: Policy): void {
+  const list = (pol.sealed ??= []), now = JSON.stringify([pol.laws, pol.lawSetAt, pol.dials]), last = list[list.length - 1];
+  if (!last || JSON.stringify([last.laws, last.lawSetAt, last.dials]) !== now) { const [laws, lawSetAt, dials] = JSON.parse(now); list.push({ t: s.t, laws, lawSetAt, dials }); }
+  while (list.length > 1 && list[1]!.t <= s.t - P.wordPace * 2 * s.side) list.shift();
+}
+/** The Crown's word as it now stands, taken as heard in every place at once. */
+export function heardEverywhere(s: State): void { const pol = s.court?.policy; if (pol) { pol.sealed = []; sealWord(s, pol); } }
+export function statute(s: State, key: LawKey, at?: number): string {
   const pol = s.court?.policy, row = STATUTES.find(x => x.key === key);
-  if (!pol || pol.mode !== 'cockpit' || pol.weak || (pol.lawSetAt[key] ?? -1) < 0) return row?.none ?? '';
-  return pol.laws[key] ?? row?.none ?? '';
+  if (!pol || pol.mode !== 'cockpit') return row?.none ?? '';
+  const k = known(s, at);
+  if ((k.lawSetAt[key] ?? -1) < 0) return row?.none ?? '';
+  return k.laws[key] ?? row?.none ?? '';
 }
 /** The assized labour value of a kind: its customary toil times the Chancery's rate for it. */
-export const rateOf = (s: State, k: number): number => (s.court?.policy.mode === 'cockpit' ? s.court.policy.dials.rates?.[k] ?? 1 : 1);
+export const rateOf = (s: State, k: number, at?: number): number => (s.court?.policy.mode === 'cockpit' ? known(s, at).dials.rates?.[k] ?? 1 : 1);
+/** A dial as a place knows it. */
+export const dialAt = <K extends keyof Dials>(s: State, key: K, at?: number): Dials[K] => known(s, at).dials[key];
 /** Whether dealing off the assize is likely to be found out: strict bailiffs, or justices in eyre. */
 export const underWatch = (s: State): boolean => { const pol = s.court?.policy; return !!pol && pol.mode === 'cockpit' && !pol.weak && (pol.dials.bailiff === 'strict' || staffed(s.court, 'eyre')); };
 /** A household weighs its scruples against the risk of acting within the Crown's reach. */
@@ -1000,14 +1030,14 @@ export function obeys(s: State, b: Body, cell: number): boolean {
   if (scruple >= 0.5) return true;
   const c = s.court;
   if (!c || c.policy.mode !== 'cockpit' || (c.grief[b.id] ?? 0) >= P.aggrieved) return false;
-  const distance = c.seat === undefined ? Infinity : dist(s.side, c.seat, cell);
+  const distance = c.seat === undefined ? Infinity : wordFar(s, cell);
   const presence = 0.2 / (1 + distance / 3);
   return scruple + presence + (underWatch(s) ? 0.2 : 0) >= 0.5;
 }
 
 /** Under a stinted forest (or the King's), nothing is taken from a living stock that stands below its thinning level. */
 function stintBars(s: State, cell: number, recipe: typeof Rc[number]): boolean {
-  const f = statute(s, 'forest');
+  const f = statute(s, 'forest', cell);
   if (f !== 'stinted' && f !== 'kings') return false;
   return recipe.from.some(([st]) => { const r = St[st]!; return !r.sown && (r.r > 0 || r.self > 0) && s.cells[cell]!.stock[st]! < r.thin; });
 }
@@ -1016,7 +1046,7 @@ export function workBarred(s: State, b: Body, cell: number, recipe: typeof Rc[nu
   const local = designationAt(s, cell);
   if (local?.kind === 'forest' && recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5))
     return cover(b.store, askAhead(s,b))[BY_HARM[0]!]! >= P.short;
-  const luxury = local?.kind !== 'liberty' && !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary') === 'restricted';
+  const luxury = local?.kind !== 'liberty' && !b.rank && recipe.out.some(([k]) => Kn[k]!.lux) && statute(s, 'sumptuary', b.home) === 'restricted';
   // A stinted forest also spares any living stock run thin: the herd, the shoal and the wood are left to recover.
   const forest = (recipe.from.some(([st]) => (St[st]!.holds ?? 0) >= 0.5) && clearingBarred(s, cell, b.home)) || stintBars(s, cell, recipe);
   if (!(luxury || forest) || !obeys(s,b,cell)) return false;
@@ -1025,7 +1055,7 @@ export function workBarred(s: State, b: Body, cell: number, recipe: typeof Rc[nu
   return true;
 }
 /** The realm's measure: what a debt of one is reckoned at when paid. */
-export const measureOf = (s: State): number => { const m = s.court?.policy.mode === 'cockpit' ? s.court.policy.dials.measure : undefined; return m === 'lords' ? 1.1 : m === 'small' ? 0.9 : 1; };
+export const measureOf = (s: State, at?: number): number => { const m = s.court?.policy.mode === 'cockpit' ? known(s, at).dials.measure : undefined; return m === 'lords' ? 1.1 : m === 'small' ? 0.9 : 1; };
 /** The dials as a new court finds them. */
 export const freshDials = (): Dials => ({ grainShare: P.crownDue, timberShare: P.crownDue, relief: 'off', bailiff: 'regular', boonCap: 3, bloodPrice: 1, debtTerm: 52, titheCeiling: .1, sanctuaryTerm: -1, tallageWeight: 1, tithe: 'protected', toll: 0, budget: { spend: 0, relief: 34, reach: 33, legitimacy: 33 } });
 /** Work out the levies from the dials: grain's share on everything sown that feeds; timber's on timber, wherever it is cut. */
@@ -1039,12 +1069,13 @@ export function levies(s: State): void {
 /** What share of the tithe the Crown takes. */
 export const titheSkim = (s: State): number => { const pol = s.court?.policy; return !pol || pol.mode !== 'cockpit' || pol.weak ? 0 : pol.dials.tithe === 'taxed' ? 0.5 : pol.dials.tithe === 'shared' ? 0.25 : 0; };
 /** What the Crown takes of a trade between two places, and puts in its store. */
-/** The Chancery keeps no store. What comes to the Crown in fines, forfeits and its part of the tithe goes out the same
- *  week, to the three houses with least to eat. */
+/** The Chancery keeps no store. What comes to the Crown in fines, forfeits and its part of the tithe lies with the
+ *  bailiffs, spoiling like anything else, until the quarter day; then it goes to the houses in want, or if none is,
+ *  to the three with least to eat. */
 function almsOut(s: State, c: Court): void {
   if (storeOf(c) < 1e-6) return;
   const food = BY_HARM[0]!;
-  const poor = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && !b.rank).map(b => [b, cover(b.store, askAhead(s, b))[food]!] as const).sort((x, y) => x[1] - y[1] || x[0].id - y[0].id).slice(0, 3);
+  const poor = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && !b.rank).map(b => [b, cover(b.store, askAhead(s, b))[food]!] as const).sort((x, y) => x[1] - y[1] || x[0].id - y[0].id).filter(([, w], i) => i < 3 || w < P.short);
   for (let k = 0; k < NK; k++) { const q = c.store[k]!; if (q <= 0) continue; for (const [b] of poor) b.store[k] = b.store[k]! + q / poor.length; if (poor.length) c.store[k] = 0; }
 }
 export function tollOn(s: State, a: number, b: number): number {
@@ -1700,7 +1731,9 @@ function policyWeek(s: State, c: Court): void {
   // The Chancery is never set aside wholesale: each house heeds it or does not. (Realms kept from before may carry the mark.)
   pol.weak = false;
   if (pol.dials.grainShare || pol.dials.timberShare) { pol.dials.grainShare = 0; pol.dials.timberShare = 0; levies(s); }
-  almsOut(s, c);
+  sealWord(s, pol);
+  // What the bailiffs took in fines and forfeits they give out on the quarter day.
+  if (s.t % 13 === 0) almsOut(s, c);
 }
 
 /** The rule that settles a matter below, if there is one answer to it. */
@@ -2141,7 +2174,6 @@ export function hear(s: State, rulings: Ruling[]): void {
   }
   note(s, c, 'store', storeOf(c) - stH, 'your rulings');
   // What the Crown has laid by spoils like anything else. The regent's word falls due: kept out of the store, or broken before everyone.
-  if (c.policy.mode === 'cockpit') almsOut(s, c);
   let st0 = storeOf(c);
   for (let k = 0; k < NK; k++) c.store[k] = c.store[k]! * (1 - Kn[k]!.keep);
   note(s, c, 'store', storeOf(c) - st0, 'spoilage');
@@ -2234,20 +2266,21 @@ export function clearingBarred(s: State, cell: number, home: number): boolean {
   const c = s.cells[cell]!;
   if (designationAt(s,cell)?.kind === 'forest' || c.works?.reserve) return true;
   const pol = s.court?.policy;
-  if (!pol || pol.mode !== 'cockpit' || pol.lawSetAt.forest < 0 || pol.weak) return false;
-  if (pol.laws.forest === 'kings') return cell !== home;
-  if (pol.laws.forest === 'stinted') return c.cleared > P.stint;
+  if (!pol || pol.mode !== 'cockpit' || known(s, cell).lawSetAt.forest < 0) return false;
+  const f = statute(s, 'forest', cell);
+  if (f === 'kings') return cell !== home;
+  if (f === 'stinted') return c.cleared > P.stint;
   return false;
 }
 /** Whether tenants are bound to the ground by the Crown's law. */
-export function boundByLaw(s: State): boolean {
+export function boundByLaw(s: State, at?: number): boolean {
   const pol = s.court?.policy;
-  return !!pol && pol.mode === 'cockpit' && !pol.weak && pol.lawSetAt.movement >= 0 && pol.laws.movement === 'bound';
+  return !!pol && pol.mode === 'cockpit' && known(s, at).lawSetAt.movement >= 0 && statute(s, 'movement', at) === 'bound';
 }
 /** Whether tenants may go freely by the Crown's law, without a season's notice. */
-export function freeByLaw(s: State): boolean {
+export function freeByLaw(s: State, at?: number): boolean {
   const pol = s.court?.policy;
-  return !!pol && pol.mode === 'cockpit' && !pol.weak && pol.lawSetAt.movement >= 0 && pol.laws.movement === 'free';
+  return !!pol && pol.mode === 'cockpit' && known(s, at).lawSetAt.movement >= 0 && statute(s, 'movement', at) === 'free';
 }
 
 

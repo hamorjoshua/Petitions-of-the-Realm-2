@@ -248,7 +248,7 @@ function idleRights(s: State, L: Land, id: number): { rb: Bond; cell: number }[]
   for (const b of L.landOf.get(id) ?? []) if (b.strength >= 0.5 && idle(b)) out.push({ rb: b, cell: b.cell });
   // Ground held on a letting may be let on again, unless subletting is barred.
   for (const x of L.letsOf.get(id) ?? []) if (idle(x.lease)) {
-    if (statute(s,'sublet') === 'barred' && obeys(s,s.bodies[id]!,x.cell)) hitStatute(s,'sublet');
+    if (statute(s,'sublet',x.cell) === 'barred' && obeys(s,s.bodies[id]!,x.cell)) hitStatute(s,'sublet');
     else out.push({ rb: x.lease, cell: x.cell });
   }
   return out;
@@ -284,9 +284,9 @@ function arrange(s: State, L: Land, cs: Map<number, Ctx>, A: Ctx, need: number):
   }
   if (!wants.length) return false;
   // What it has to give.
-  const deferredOk = statute(s, 'deferred') !== 'banned';
-  const pledgesOk = statute(s, 'pledges') !== 'banned';
-  const spokenBan = statute(s, 'spoken') === 'banned';
+  const deferredOk = statute(s, 'deferred', a.home) !== 'banned';
+  const pledgesOk = statute(s, 'pledges', a.home) !== 'banned';
+  const spokenBan = statute(s, 'spoken', a.home) === 'banned';
 
   if (a.aim && (s.t - a.aim.since > P.resolve || !s.bodies[a.aim.for]!.alive)) { rec(s, 'plan', { a: a.id, b: a.aim.for, kind: a.aim.kind, q2: -1 }); a.aim = null; }
   let best: { B: Ctx; way: string; get: Item; give: Item; gainA: number; share: number } | null = null;
@@ -488,8 +488,8 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
     const agreed = Math.sqrt(Math.min(ra, rb * 4) * rb);
     // Where the Chancery has assized either good, a formal trade goes at the assized labour values. Either side may refuse
     // those terms; then strangers, with no one to witness it, may still deal at what the goods are worth to them, at a risk.
-    const assized = rateOf(s, k) !== 1 || rateOf(s, j) !== 1, witnessed = (L.kin.get(a.id)?.has(b.id) ?? false) || (a.of >= 0 && a.of === b.of);
-    const atAssize = (TOIL[k]! * rateOf(s, k)) / (TOIL[j]! * rateOf(s, j));
+    const assized = rateOf(s, k, a.home) !== 1 || rateOf(s, j, a.home) !== 1, witnessed = (L.kin.get(a.id)?.has(b.id) ?? false) || (a.of >= 0 && a.of === b.of);
+    const atAssize = (TOIL[k]! * rateOf(s, k, a.home)) / (TOIL[j]! * rateOf(s, j, a.home));
     const Wa = welfare(a.store, A.ahead), Wb = welfare(b.store, B.ahead);
     const distance = dist(s.side, a.home, b.home), cut = tollOn(s, a.home, b.home);
     const takes = (rate: number, q: number): boolean =>
@@ -723,8 +723,8 @@ function roam(s: State, L: Land, c: Ctx): void {
     if (p > bestP) { bestP = p; best = cell; }
   }
   if (best < 0) return;
-  if (manor && !outcast && boundByLaw(s) && obeys(s,b,b.home)) { hitStatute(s,'movement'); return; }
-  if (manor && !outcast && !freeByLaw(s)) {
+  if (manor && !outcast && boundByLaw(s, b.home) && obeys(s,b,b.home)) { hitStatute(s,'movement'); return; }
+  if (manor && !outcast && !freeByLaw(s, b.home)) {
     if (b.threat < 0) { b.threat = s.t; rec(s, 'tell', { a: b.id, b: manor.b, cell: best }); return; }
     if (s.t - b.threat < P.wait) return;
     b.threat = -1;

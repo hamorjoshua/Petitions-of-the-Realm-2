@@ -91,7 +91,7 @@ function band(s: State): void {
     for (const v of around(unitsAt, s.side, u.home, P.dealReach)) if (v !== u && !done.has(v.id) && group.length < 8 && group.every(g => friends(g, v))) group.push(v);
     if (group.length < P.bandOf) continue;
     // Sworn leagues may be forbidden, or allowed only where none of their houses is aggrieved against the Crown.
-    const lg = statute(s, 'leagues');
+    const lg = statute(s, 'leagues', u.home);
     const prohibited = lg === 'forbidden' || (lg === 'chartered' && group.some(g => leaves(s, g).some(id => (s.court?.grief[id] ?? 0) >= P.aggrieved)));
     if (prohibited && group.some(g => obeys(s, g, u.home))) { hitStatute(s,'leagues'); continue; }
     const c = body(s, u.home);
@@ -163,7 +163,7 @@ export function gather(kin: Map<number, Set<number>>, s: State): void {
     if (!b.members.length) {
       const last = s.log.filter(r => r.k === 'die' && r.b === b.id).map(r => s.people[r.a]!).pop();
       // The statute of mortmain may bar it, or allow it only where the Crown can license it.
-      const mm = statute(s, 'mortmain'), may = mm === 'allowed' || (mm === 'licensed' && s.court?.seat !== undefined && dist(s.side, s.court.seat, b.home) <= P.far);
+      const mm = statute(s, 'mortmain', b.home), may = mm === 'allowed' || (mm === 'licensed' && s.court?.seat !== undefined && dist(s.side, s.court.seat, b.home) <= P.far);
       const holy = last && last.devotion >= P.mortmainDevotion ? s.bodies.filter(x => x.alive && x.authority === 'symbolic' && dist(s.side, x.home, b.home) <= P.far).sort((x, y) => dist(s.side, x.home, b.home) - dist(s.side, y.home, b.home))[0] : undefined;
       const held = holy ? s.bonds.filter(x => x.about === 'land' && x.a === b.id).sort((x, y) => y.strength - x.strength)[0] : undefined;
       if (holy && held && mm !== 'allowed') hitStatute(s,'mortmain');
@@ -186,7 +186,7 @@ export function gather(kin: Map<number, Set<number>>, s: State): void {
       rec(s, 'inherit', { a: heir.id, b: b.id, cell: b.home });
     } else {
       // Escheat: with no kin, what is left goes to the nearest lord.
-      const lord = statute(s, 'inherit') === 'escheat' ? s.bodies.filter(x => x.alive && x.rank === 'lord' && dist(s.side, x.home, b.home) <= P.far).sort((x, y) => dist(s.side, x.home, b.home) - dist(s.side, y.home, b.home) || x.id - y.id)[0] : undefined;
+      const lord = statute(s, 'inherit', b.home) === 'escheat' ? s.bodies.filter(x => x.alive && x.rank === 'lord' && dist(s.side, x.home, b.home) <= P.far).sort((x, y) => dist(s.side, x.home, b.home) - dist(s.side, y.home, b.home) || x.id - y.id)[0] : undefined;
       if (lord) { hitStatute(s,'inherit'); handOver(s, b, lord, 1); rec(s, 'inherit', { a: lord.id, b: b.id, cell: b.home }); }
       let left = 0;
       for (let k = 0; k < NK; k++) left += b.store[k]!;
