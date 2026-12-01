@@ -11,7 +11,7 @@ import { BY_HARM, KINDS, NEEDS, P, RECIPES, St, TOIL } from '../sim/tables.ts';
 import { grown, head, top } from '../sim/util.ts';
 import { Readers, wayWords } from '../readers/readers.ts';
 import { Flows, type FlowWeek } from '../readers/flows.ts';
-import { PERIODS, VALVES, yearView, type Period } from './year.ts';
+import { PERIODS, yearPop, yearView, type Controls, type Period } from './year.ts';
 import { placeName } from '../readers/names.ts';
 import { boardWater, connected, designationAt, neighbors } from '../sim/regions.ts';
 import { sealDesignation, revokeDesignation, inscribeDesignation, charterLimit, charterHolder, wordFar } from '../sim/court/court.ts';
@@ -467,7 +467,9 @@ let speed: 0 | 1 | 5 | 20 = 0, acc = 0, lastFrame = 0, lastPaint = 0, weekChange
 let pressing = false, dirty = false;
 type Lens = 'want' | 'factions' | 'sacred' | 'jurisdiction' | 'ecology';
 /** The flows of the realm, week by week; the period the year view shows; the valve open on it. */
-let F = new Flows(), period: Period = 'year', valve = '';
+let F = new Flows(), period: Period = 'year';
+/** The anchored note open on the screen, and where it was opened from. */
+let pop = '', popRect: DOMRect | null = null, popIndex = 0;
 let view: 'year' | 'map' | 'chronicle' = 'year', deck: 'laws' | 'dials' | 'powers' | 'clerks' | 'chronicle' = 'laws', lens: Lens = 'want';
 /** Whether the dock's half-sheet is up, and whether the map key is showing. */
 let dockOpen = false, keyOpen = false;
@@ -574,8 +576,8 @@ function strip(): string {
   const c = s.court, hs = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length);
   const when = `Y${Math.floor(s.t / 52) + 1} · W${(s.t % 52) + 1} · ${seasonOf(s.t)}`;
   const speeds = `<div class="speeds">${([0, 1, 5, 20] as const).map(v => `<button data-speed="${v}" aria-pressed="${speed === v}" aria-label="${v ? v + ' times' : 'Pause'}">${v ? v + '×' : '❙❙'}</button>`).join('')}${speed === 0 ? '<i class="speed-divider" aria-hidden="true"></i><button data-week aria-label="Advance one week">+1w</button>' : ''}</div>`;
-  const kpi = (label: string, value: string, frac: number, bad: boolean, gauge = '', tr = gauge): string => `<${gauge ? `button data-gauge="${gauge}" aria-expanded="${openGauge === gauge}"` : 'div'} class="kpi${gauge && flash[gauge as 'legitimacy'] ? ' flash-' + flash[gauge as 'legitimacy'] : ''}"><span class="label">${label}${tr ? ' ' + trend(tr as 'souls') : ''}</span><span class="val">${value}</span><span class="bar"><i class="${bad ? 'bad' : ''}" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span></${gauge ? 'button' : 'div'}>`;
-  const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><span class="when">${when}${over && mode === 'cockpit' ? ` · <span class="bad">${over}</span>` : ''}</span>${speeds}</div>${weekResult ? `<button class="week-result" data-clerk="${weekResult.clerk}" aria-label="${esc(weekResult.text)} Open work report">${esc(weekResult.text)} ›</button>` : ''}`;
+  const kpi = (label: string, value: string, frac: number, bad: boolean, key = '', tr = ''): string => `<button class="kpi" data-pop="kpi:${key || label.toLowerCase()}"><span class="label">${label}${tr ? ' ' + trend(tr as 'souls') : ''}</span><span class="val">${value}</span><span class="bar"><i class="${bad ? 'bad' : ''}" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></span></button>`;
+  const tool = `<div class="toolbar"><button class="home" data-home="1" aria-label="Save and leave">⌂</button><button class="when" data-pop="chronicle" aria-label="The chronicle">${when}${over && mode === 'cockpit' ? ` · <span class="bad">${over}</span>` : ''}</button>${speeds}</div>${weekResult ? `<button class="week-result" data-clerk="${weekResult.clerk}" aria-label="${esc(weekResult.text)} Open work report">${esc(weekResult.text)} ›</button>` : ''}`;
   if (!c) return `<header class="strip">${tool}<div class="kpis">${kpi('Souls', String(s.people.filter(p => p.alive).length), 1, false)}${kpi('Houses', String(hs.length), 1, false)}</div></header>`;
   const sore = Object.values(c.grief).filter(g => g >= P.aggrieved).length, need = factionNeed(hs.length);
   const fmt = (n: number): string => Math.round(n).toLocaleString('en-GB'), wmax = writsMax(c), w = c.writs ?? wmax, tal = talliesNow();
@@ -586,8 +588,8 @@ function strip(): string {
     return `<button class="${freeClerk(k) ? 'free' : 'deployed'}" data-clerk="${k.id}" title="${label}" aria-label="${label}">${piece(k)}</button>`;
   }).join('')}</div>`;
   return `<header class="strip">${tool}<div class="kpis">
-    ${kpi('Souls', String(soulsNow()), soulsNow() / Math.max(1, soulsAtFirst), soulsNow() < soulsAtFirst / 3, '', 'souls')}
-    ${kpi('Soil', soilNow().toFixed(2), soilNow() / Math.max(0.01, soilAtFirst), soilNow() < soilAtFirst * 0.6, '', 'soil')}
+    ${kpi('Souls', String(soulsNow()), soulsNow() / Math.max(1, soulsAtFirst), soulsNow() < soulsAtFirst / 3, 'souls', 'souls')}
+    ${kpi('Soil', soilNow().toFixed(2), soilNow() / Math.max(0.01, soilAtFirst), soilNow() < soilAtFirst * 0.6, 'soil', 'soil')}
 
     ${kpi('Aggrieved', `<span class="${sore >= .8 * need ? 'bad' : ''}">${sore}</span>`, sore / Math.max(1, hs.length), sore >= need)}${tray}</div></header>`;
 }
@@ -851,31 +853,111 @@ function mapView(): string {
 function lensBar(): string {
   const views = `<nav class="lenstabs viewtabs"><button data-view="year" aria-pressed="${view === 'year'}">The year</button><button data-view="map" aria-pressed="${view === 'map'}">The land</button><span class="spacer"></span>${view === 'year' ? PERIODS.map(([p, t]) => `<button class="tlink" data-period="${p}" aria-pressed="${period === p}">${t}</button>`).join('') : ''}</nav>`;
   if (view === 'year') return views;
-  return views + lensTabs();
+  return views.replace('<span class="spacer"></span>', `<span class="spacer"></span>${s.court ? '<button class="tlink" data-pop="charters">Charters</button>' : ''}`) + lensTabs();
 }
-/** A valve opened on the year: the control that acts on that flow, where the flow is. */
-function valveSheet(): string {
-  const c = s.court, v = VALVES[valve];
-  if (!v) return '';
-  const head = `<div class="bar"><strong>${esc(v.name)}</strong><button data-valve="${valve}" aria-label="Close">✕</button></div><p class="small soft">${esc(v.on)}</p>`;
-  if (!c) return `<div class="sheet valve-sheet">${head}<p class="small soft">In the Chronicle the realm runs without a Chancery, so nothing here can be changed.</p></div>`;
-  const law = (k: LawKey): string => { const row = STATUTES.find(r => r.key === k); return row ? statuteRow(row) : ''; };
-  const office = (slot: RealmSlot, what: string): string => {
+// --- Notes: every mechanic opens beside the thing it governs ---
+
+/** The controls a note on the year may carry. */
+const controls: Controls = {
+  law: k => {
+    const pol = s.court?.policy, row = STATUTES.find(r => r.key === k);
+    if (!pol || !row) return '';
+    const key = k as LawKey, roll = pol.lawSetAt[key] >= 0 && !pol.inscribed[key] && key in LAW_WORDS;
+    return `<div class="pctl">${statuteRow(row)}${roll ? `<button class="alink" data-inscribe="${key}">Write it on the roll</button>` : ''}</div>`;
+  },
+  boon: () => (s.court ? `<div class="pctl">${boonRow()}</div>` : ''),
+  weight: () => (s.court ? `<div class="pctl">${weightRow()}</div>` : ''),
+  rates: () => (s.court ? `<div class="pctl">${ratesBlock()}</div>` : ''),
+  office: (slot, what) => {
+    const c = s.court;
+    if (!c) return '';
     const k = royalClerks(c).find(x => x.target.kind === 'slot' && x.target.slot === slot), free = royalClerks(c).some(freeClerk);
-    return `<div class="law row"><div class="lname"><strong>${slots[slot][0]}</strong><span class="small soft">${k ? (k.transit ? `clerk arriving in ${k.transit}w` : 'staffed') : free ? '2 weeks to arrive' : 'no clerk free'}</span></div><p class="opt-effect">${what}</p>${k ? `<button data-recall="${k.id}">Recall the clerk</button>` : `<button data-slot="${slot}" ${free ? '' : 'disabled'}>Send a clerk</button>`}</div>`;
-  };
-  const body = valve === 'boon' ? boonRow()
-    : valve === 'relief' ? law('hoarding') + office('purveyance', 'Feed starving houses from rich estates. The estates hold it against you.') + office('stay', 'Halt seizures for debt and cool the factions. New credit is chilled.')
-    : valve === 'rates' ? `<p class="small">Every good is valued in days of work when it changes hands. Making grain dear draws spare days toward the fields; making it cheap eases those who owe it.</p><button data-deck="dials">Open the schedule of rates</button>`
-    : law(valve as LawKey);
-  return `<div class="sheet valve-sheet${valve === 'relief' || valve === 'rates' ? '' : ' single'}">${head}${body}<p class="small soft">A change reaches the farthest houses in about ${wordWeeks()} weeks.</p></div>`;
+    return `<div class="pctl law row"><div class="lname"><strong>${slots[slot][0]}</strong><span class="small soft">${k ? (k.transit ? `clerk arriving in ${k.transit}w` : 'staffed') : free ? '2 weeks to arrive' : 'no clerk free'}</span></div><p class="opt-effect">${what}</p>${k ? `<button data-recall="${k.id}">Recall the clerk</button>` : `<button data-slot="${slot}" ${free ? '' : 'disabled'}>Send a clerk</button>`}</div>`;
+  },
+  powers: kind => (s.court ? powersDeck(kind).replace(/^<p class="small soft">[^<]*<\/p>/, '') || '<p class="small soft">None in the realm.</p>' : ''),
+};
+
+/** The charters the Chancery has sealed, and the pen to draw another. */
+function chartersNote(): string {
+  const c = s.court!, charters = c.policy.designations ?? [], limit = charterLimit(c);
+  return `<p>A charter grants a group of places to a purpose: a forest, a march, a glebe, a liberty and the like. Draw one on the land.</p><section class="laws-charters"><button class="charter-draw" data-charter="toggle">+ Draw a charter (${charters.length}/${limit})</button>
+    ${charters.map(d => `<div class="charter-row"><span>${esc(d.name)}</span><button class="alink" data-charter="revoke" data-charter-id="${d.id}" aria-label="Revoke ${esc(d.name)}">Revoke</button></div>`).join('')}</section>`;
 }
+
+/** The note for an instrument, an office, the chronicle, a charter or a flow. */
+function popContent(id: string): { title: string; body: string } | null {
+  const c = s.court;
+  if (id === 'chronicle') return { title: 'The chronicle', body: chronicleView() };
+  if (id === 'offices' && c) return { title: 'Offices and clerks', body: `<p>Royal clerks staff the Chancery’s offices or are posted in the country, where they carry your word and report what they find. A clerk is posted to a place from the land.</p>${clerksDeck()}` };
+  if (id === 'charters' && c) return { title: 'Charters', body: chartersNote() };
+  if (id === 'powers' && c) return { title: 'Lords, parishes and bodies', body: powersDeck() };
+  if (id === 'kpi:souls' || id === 'kpi:houses') return yearPop('souls', s, F, period, controls);
+  if (id === 'kpi:soil') {
+    const now = soilNow();
+    return { title: 'The soil', body: `<p>The mean fertility of the realm’s ground. Cropping tires it and dung from the herds restores it; water washes it off bare slopes and lays it on the ground below. What corn a place can bear rises with its soil.</p><dl class="pfig"><dt>Now</dt><dd>${now.toFixed(2)}</dd><dt>At the founding</dt><dd>${soilAtFirst.toFixed(2)}</dd></dl>${controls.law('rest')}${controls.law('woods')}` };
+  }
+  if (id === 'kpi:aggrieved' && c) {
+    const hs = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length), sore = Object.values(c.grief).filter(g => g >= P.aggrieved).length;
+    return { title: 'The aggrieved', body: `<p>Houses that hold enough against the Chancery: harsh laws, want left unanswered, purveyance taken from them, a lord thwarted. When ${factionNeed(hs.length)} or more stand together they withdraw their confidence, and aggrieved lords hold back your word from their country.</p><dl class="pfig"><dt>Aggrieved now</dt><dd>${sore}</dd><dt>Enough to act together</dt><dd>${factionNeed(hs.length)}</dd><dt>Households</dt><dd>${hs.length}</dd></dl>${controls.office('stay', 'Halt seizures for debt and cool the factions. New credit is chilled.')}<div class="psub">Lords, parishes and bodies</div>${powersDeck().replace(/^<p class="small soft">[^<]*<\/p>/, '')}` };
+  }
+  const y = yearPop(id, s, F, period, controls);
+  if (y && /data-(law|dial2|rate-kind|slot)/.test(y.body)) y.body += `<p class="small soft">A change reaches the farthest houses in about ${wordWeeks()} weeks.</p>`;
+  return y;
+}
+
+function openPop(id: string, el: Element): void {
+  pop = id;
+  const all = Array.from(document.querySelectorAll(`[data-pop="${CSS.escape(id)}"]`));
+  popIndex = Math.max(0, all.indexOf(el));
+  popRect = el.getBoundingClientRect();
+}
+
+/** Fill the note and set it beside what it was opened from: below if there is room, otherwise above. */
+function placePop(): void {
+  const el = document.getElementById('pop');
+  if (!el) return;
+  const content = pop ? popContent(pop) : null;
+  if (!content) { el.hidden = true; pop = ''; return; }
+  el.hidden = false;
+  swap('pop-title', esc(content.title));
+  swap('pop-body', content.body);
+  positionPop();
+}
+function positionPop(): void {
+  const el = document.getElementById('pop');
+  if (!el || el.hidden) return;
+  const all = Array.from(document.querySelectorAll(`[data-pop="${CSS.escape(pop)}"]`)), a = all[popIndex] ?? all[0];
+  if (a) popRect = a.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight, w = Math.min(360, vw - 16);
+  const r = popRect ?? new DOMRect(vw / 2, vh / 3, 0, 0);
+  const top = document.querySelector('.hud-top')?.getBoundingClientRect().bottom ?? 0;
+  const below = vh - r.bottom - 14, above = r.top - top - 14;
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8);
+  el.style.width = `${w}px`; el.style.left = `${left}px`;
+  el.style.setProperty('--ax', `${Math.min(Math.max(14, r.left + r.width / 2 - left), w - 14)}px`);
+  const down = below >= 240 || below >= above;
+  el.classList.toggle('above', !down);
+  if (down) { el.style.top = `${Math.max(top + 4, r.bottom + 10)}px`; el.style.bottom = 'auto'; el.style.maxHeight = `${Math.max(160, vh - Math.max(top + 4, r.bottom + 10) - 8)}px`; }
+  else { el.style.top = 'auto'; el.style.bottom = `${vh - r.top + 10}px`; el.style.maxHeight = `${Math.max(160, above - 4)}px`; }
+}
+document.addEventListener('scroll', () => { if (pop) positionPop(); }, true);
+window.addEventListener('resize', () => { if (pop) positionPop(); });
+app.addEventListener('click', ev => {
+  if (!document.getElementById('pop')) return;
+  const t = ev.target as Element;
+  if (t.closest('[data-pop-close]')) { pop = ''; paint(); ev.stopImmediatePropagation(); return; }
+  if (t.closest('#pop')) return;
+  const a = t.closest('[data-pop]');
+  if (a) { const id = a.getAttribute('data-pop')!; if (pop === id) pop = ''; else openPop(id, a); paint(); ev.stopImmediatePropagation(); return; }
+  if (pop) { pop = ''; paint(); }
+}, true);
+
 function lensTabs(): string {
   const lenses = (['want', 'factions', 'sacred', 'jurisdiction', 'ecology'] as const).map(k => `<button data-lens="${k}" aria-pressed="${lens === k}">${({ want: 'Want', factions: 'Factions', sacred: 'Sacred', jurisdiction: 'Lords', ecology: 'Land' })[k]}</button>`).join('');
   return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button></nav>${keyOpen ? `<p class="key small">${LEGEND[lens]}<br>${lensCycle[lens]}</p>` : ''}`;
 }
 function sheet(): string {
-  if (view === 'year') return valve ? valveSheet() : '';
+  if (view === 'year') return '';
   if (picked < 0 || view !== 'map') return '';
   const i = picked, cell = s.cells[i]!, c = s.court, l = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && b.home === i);
   const act = (attr: string, t: string, why: string): string => `<button class="alink" ${attr} ${why ? `disabled title="${esc(why)}"` : ''}>${t}${why ? `<small>${esc(why)}</small>` : ''}</button>`;
@@ -997,7 +1079,8 @@ app.addEventListener('input', e => {
   const changed = group.querySelectorAll('.rate-value.adjusted').length;
   group.querySelector('summary small')!.textContent = `${changed} adjusted`;
   // The live controls already reflect this render. Preserve focus on the next simulation paint.
-  document.getElementById('deck')!.dataset.h = dialsDeck();
+  const host = document.getElementById('pop-body');
+  if (host) host.dataset.h = host.innerHTML;
 });
 const rateTag = (r: number): string => r < 1 ? 'Cheap · eases debtors, risks hoarding & off-assize trade' : r > 1 ? 'Dear · draws surplus labour here, squeezes buyers' : '';
 const dialEffects: Record<string, Record<string,string>> = {
@@ -1010,7 +1093,12 @@ const dialEffects: Record<string, Record<string,string>> = {
 };
 const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${dialEffects[key]?.[cur] ?? hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
 const boonRow = (): string => pick('boonCap', String(s.court!.policy.dials.boonCap), [['0', '0d'], ['1', '1d'], ['2', '2d'], ['3', '3d'], ['6', 'Unchecked']], 'Lord’s boon-work cap', 'Applies at the next weekly labour call. A low cap relieves tenants and angers lords.');
+const weightRow = (): string => pick('tallageWeight', String(s.court!.policy.dials.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Purveyance weight', 'How much grain an estate must deliver to each starving house. Heavier takings stir greater grievance.');
 function dialsDeck(): string {
+  return `${wordNote()}${boonRow()}${weightRow()}${ratesBlock()}`;
+}
+/** The schedule of assized rates: what every good is worth in days of work. */
+function ratesBlock(): string {
   const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
   const groups: [string, string[]][] = [['Food & Drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & Dress', ['timber', 'fleece', 'cloth']], ['Iron & Tools', ['ore', 'blade', 'coulter']]];
   const row = (id: string): string => {
@@ -1021,10 +1109,7 @@ function dialsDeck(): string {
     return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><div class="rate-meta"><span class="rate-cost">${rateCost(k, rate)}</span> · <output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div></div>
       <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"><small class="rate-tag">${rateTag(rate)}</small></div>`;
   };
-  return `${wordNote()}
-    ${boonRow()}
-    ${pick('tallageWeight', String(d.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Purveyance Weight', 'How much grain an estate must deliver to each starving house. Heavier takings stir greater grievance.')}
-    <div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates once word arrives. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
+  return `<div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates once word arrives. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
     ${groups.map(([g, ids]) => {
       const open = document.querySelector<HTMLDetailsElement>(`details[data-rgroup="${g}"]`)?.open;
       const changed = ids.filter(id => (rates[KINDS.findIndex(kind => kind.id === id)] ?? 1) !== 1).length;
@@ -1068,9 +1153,9 @@ function powerName(id: number): string {
   const n = underPower(s, B).length;
   return `A body of ${n} houses${B.head >= 0 ? `, led by ${house(B.head)}` : ''}`;
 }
-function powersDeck(): string {
+function powersDeck(kind?: 'lord' | 'priest' | 'body'): string {
   const c = s.court!, ps = c.policy.powers ?? {};
-  const list = powersOf(s).map(B => [B, underPower(s, B)] as const).sort((a, b) => (b[0].id === focusPower ? 1 : 0) - (a[0].id === focusPower ? 1 : 0) || b[1].length - a[1].length || a[0].id - b[0].id);
+  const list = powersOf(s).filter(B => !kind || (kind === 'lord' ? B.rank === 'lord' : kind === 'priest' ? B.rank === 'priest' : B.rank !== 'lord' && B.rank !== 'priest')).map(B => [B, underPower(s, B)] as const).sort((a, b) => (b[0].id === focusPower ? 1 : 0) - (a[0].id === focusPower ? 1 : 0) || b[1].length - a[1].length || a[0].id - b[0].id);
   const act = (id: number, a: PowerAct, t: string): string => { const why = whyNotAct(s, id, a); return `<button data-act="${id}:${a}" ${why ? 'disabled' : ''}>${t}${why ? `<span class="why">${why}</span>` : ''}</button>`; };
   return `<p class="small soft">Lords, parishes and bodies of houses. What you grant them buys loyalty, and what you give a lord he may turn against you.</p>` + list.map(([B, under]) => {
     const p = ps[B.id] ?? {}, sore = under.filter(h => (c.grief[h.id] ?? 0) >= P.aggrieved).length + ((c.grief[B.id] ?? 0) >= P.aggrieved ? 1 : 0);
@@ -1095,7 +1180,8 @@ function shell(): void {
     <div class="hud-top"><div id="strip"></div><div id="lensbar"></div></div>
     <div id="sheet"></div>
     <div id="legend"></div>
-    <footer class="dock"><div id="charter-bar"></div><div class="half" id="deck"></div><nav class="tabs">${tabs.map(d => `<button data-deck="${d}" aria-pressed="${dockOpen && deck === d}">${({ laws: 'Laws', dials: 'Assize', powers: 'Powers', clerks: 'Offices', chronicle: 'Chronicle' })[d]}</button>`).join('')}</nav></footer></div>`;
+    <div id="charter-bar" class="charter-dock"></div><div id="pop" class="pop" hidden><div class="pop-arrow"></div><div class="pop-head"><strong id="pop-title"></strong><button class="pop-x" data-pop-close aria-label="Close">✕</button></div><div id="pop-body" class="pop-body"></div></div></div>`;
+  void tabs;
   zoom = 1; panX = 0; panY = 0;
   paint();
 }
@@ -1140,9 +1226,10 @@ function paint(): void {
   swap('legend', view === 'map' ? legend() : '');
   const defiant = Object.values(s.court?.policy.powers ?? {}).some(p => p.defiant);
   document.querySelector('[data-deck="powers"]')?.classList.toggle('alert', defiant);
-  if (!gesturing) swap('view', view === 'year' ? yearView(s, F, period, valve) : mapView());
+  if (!gesturing) swap('view', view === 'year' ? yearView(s, F, period) : mapView());
   document.getElementById('view')?.classList.toggle('year-host', view === 'year');
-  swap('sheet', dockOpen ? '' : sheet());
+  swap('sheet', sheet());
+  placePop();
   swap('deck', !dockOpen ? '' : deck === 'chronicle' ? chronicleView() : !s.court ? '' : deck === 'laws' ? lawsDeck() : deck === 'dials' ? dialsDeck() : deck === 'powers' ? powersDeck() : clerksDeck());
 }
 
@@ -1217,7 +1304,7 @@ function resume(): void {
     if (s.court && s.court.seat === undefined) s.court.seat = s.bodies.find(b => b.alive && b.rank === 'bailiff')?.home ?? Math.floor(s.cells.length / 2); R.events = j.events ?? []; mode = j.mode; feed = j.feed ?? []; hist = j.hist ?? []; eras = j.eras ?? []; eraFrom = j.eraFrom ?? 0; eraStats = j.eraStats ?? eraStats;
     watched.clear(); for (const w of j.watched ?? []) watched.add(w);
     lens = j.lens ?? 'want'; deck = (['laws', 'dials', 'clerks', 'powers', 'chronicle'].includes(j.deck) ? j.deck : j.deck === 'decrees' ? 'clerks' : 'laws'); dockOpen = false;
-    F = new Flows(); F.weeks = Array.isArray(j.flows) ? (j.flows as FlowWeek[]) : []; valve = '';
+    F = new Flows(); F.weeks = Array.isArray(j.flows) ? (j.flows as FlowWeek[]) : []; pop = '';
     period = (['year', 'season', 'last'] as const).includes(j.period) ? j.period : 'year';
     over = ''; speed = 0; picked = -1; view = j.view === 'map' ? 'map' : 'year'; openGauge = ''; zoom = 1; panX = 0; panY = 0;
     shell();
@@ -1256,7 +1343,8 @@ function frameTile(): void {
   const frame = document.querySelector<HTMLElement>('.map-viewport')!;
   const bounds = frame.getBoundingClientRect();
   const top = Math.max(bounds.top, document.querySelector('.hud-top')!.getBoundingClientRect().bottom);
-  const dock = document.querySelector('.dock')!.getBoundingClientRect();
+  // With the bottom menu gone, the screen's foot is the bottom of the view.
+  const dock = { top: window.innerHeight };
   const height = Math.max(0, Math.min(bounds.bottom, dock.top) - top);
   const targetY = top + height * .24;
   const base = Math.min(frame.clientWidth, frame.clientHeight) / (s.side + 2 * PAD);
@@ -1280,7 +1368,7 @@ function selectTile(cell: number): void {
   if (cell >= 0) savedCamera ??= { zoom, panX, panY };
   else if (savedCamera) { ({ zoom, panX, panY } = savedCamera); savedCamera = undefined; }
   picked = cell; dockOpen = false;
-  if (cell >= 0 && view !== 'map') { view = 'map'; valve = ''; }
+  if (cell >= 0 && view !== 'map') { view = 'map'; pop = ''; }
   const sheet = document.getElementById('sheet')!;
   sheet.classList.toggle('anchored', picked >= 0);
   paint();
@@ -1353,7 +1441,8 @@ function cockpitClick(b: HTMLButtonElement): boolean {
     const d = b.dataset.charterId === undefined ? designationAt(s,picked) : c.policy.designations?.find(x => x.id === Number(b.dataset.charterId));
     if (action === 'toggle' || action === 'cancel') {
       drawing = action === 'toggle' && !drawing;
-      draftCells.clear(); dockOpen = false;
+      draftCells.clear(); dockOpen = false; pop = '';
+      if (drawing) view = 'map';
       if (savedCamera) selectTile(-1);
     } else if (action === 'clear') draftCells.clear();
     else if (action === 'seal') {
@@ -1400,7 +1489,7 @@ function cockpitClick(b: HTMLButtonElement): boolean {
     inspectingClerk = Number(b.dataset.clerk);
     const clerk = royalClerks(c).find(k => k.id === Number(b.dataset.clerk));
     if (clerk?.target.kind === 'cell') selectTile(clerk.target.cell);
-    else { if (savedCamera) selectTile(-1); deck = 'clerks'; dockOpen = true; paint(); }
+    else { if (savedCamera) selectTile(-1); openPop('offices', b); paint(); }
     revealWorkReport();
     return true;
   }
@@ -1411,15 +1500,14 @@ function cockpitClick(b: HTMLButtonElement): boolean {
   if (b.dataset.gauge !== undefined) { openGauge = openGauge === b.dataset.gauge ? '' : (b.dataset.gauge as typeof openGauge); paint(); return true; }
   if (b.dataset.home) { save(); speed = 0; welcome(); return true; }
   if (b.dataset.watch) { const k = b.dataset.watch; if (watched.has(k)) watched.delete(k); else watched.add(k); paint(); return true; }
-  if (b.dataset.valve !== undefined) { valve = valve === b.dataset.valve ? '' : b.dataset.valve; dockOpen = false; paint(); return true; }
-  if (b.dataset.view) { view = b.dataset.view as typeof view; valve = ''; if (view === 'year' && picked >= 0) selectTile(-1); paint(); save(); return true; }
+  if (b.dataset.view) { view = b.dataset.view as typeof view; pop = ''; if (view === 'year' && picked >= 0) selectTile(-1); paint(); save(); return true; }
   if (b.dataset.period) { period = b.dataset.period as Period; paint(); return true; }
-    if (b.dataset.deck) { valve = ''; if (savedCamera) selectTile(-1); const d = b.dataset.deck as typeof deck; dockOpen = !(dockOpen && deck === d); deck = d; paint(); return true; }
+    if (b.dataset.deck) { if (savedCamera) selectTile(-1); const d = b.dataset.deck as typeof deck; dockOpen = !(dockOpen && deck === d); deck = d; paint(); return true; }
   if (b.dataset.key) { keyOpen = !keyOpen; paint(); return true; }
   if (b.dataset.lens) { browsingShires = false; lens = b.dataset.lens as Lens; paint(); return true; }
   if (b.dataset.reset) { if (savedCamera) selectTile(-1); zoom = 1; panX = 0; panY = 0; applyZoom(); paint(); return true; }
   if (b.dataset.cell !== undefined) { selectTile(Number(b.dataset.cell)); return true; }
-  if (b.dataset.power !== undefined) { focusPower = Number(b.dataset.power); deck = 'powers'; dockOpen = true; paint(); document.getElementById('deck')?.scrollTo(0, 0); return true; }
+  if (b.dataset.power !== undefined) { focusPower = Number(b.dataset.power); openPop('powers', b); paint(); return true; }
   if (b.dataset.act) {
     const [id, a] = b.dataset.act.split(':') as [string, PowerAct];
     const leg0 = c?.legitimacy ?? 0, reach0 = c?.reach ?? 0;
@@ -1489,7 +1577,7 @@ function start(seed: number, side: number, souls: number, years: number): void {
     }
     if (mode === 'regency') { document.body.classList.remove('cockpit-on'); openCourt(s); openWeek(); render(); return; }
     if (mode === 'cockpit') { openCourt(s, 'cockpit'); audience(s); s.log = []; }
-    F = new Flows(); valve = ''; period = 'year';
+    F = new Flows(); pop = ''; period = 'year';
     speed = 0; feed = []; picked = -1; view = 'year'; deck = 'laws'; dockOpen = false; hist = []; soulsAtFirst = 0; eras = []; eraFrom = s.t; openGauge = ''; watched.clear();
     eraStats = { pop: s.people.filter(p => p.alive).length, hunger: 0, withdrawals: 0, shrines: 0, floods: 0, defied: 0 };
     shell(); save();

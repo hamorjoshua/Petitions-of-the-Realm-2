@@ -558,7 +558,7 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 
 /* The year: the cycle of reproduction, drawn as flows, under the instruments. */
 .cockpit.full .map-host.year-host { overflow-y: auto; overflow-x: hidden; touch-action: pan-y; -webkit-overflow-scrolling: touch; background: var(--bg); }
-.year { box-sizing: border-box; max-width: 32rem; margin: 0 auto; padding: 12px 14px calc(64px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 14px; }
+.year { box-sizing: border-box; max-width: 32rem; margin: 0 auto; padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 14px; }
 .yr-top { display: flex; gap: 12px; align-items: center; } .yr-top .clock { flex: none; }
 .yr-when { font-family: var(--display); font-size: 1.15rem; line-height: 1.2; }
 .yr-empty { padding: 8px 0; }
@@ -567,9 +567,11 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .yr-h { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; font-size: 0.88rem; }
 .workbar { display: flex; height: 14px; gap: 1px; margin: 6px 0 4px; } .workbar i { display: block; min-width: 2px; }
 .workkey { list-style: none; margin: 0; padding: 0; }
-.workkey li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 36px; gap: 8px; align-items: center; padding: 2px 0; border-top: 1px solid var(--rule); font-size: 0.86rem; min-height: 36px; }
-.yr-hands .workkey li { grid-template-columns: minmax(0, 1fr) auto 36px; }
-.workkey li > i { width: 10px; height: 10px; display: block; }
+.workkey li { border-top: 1px solid var(--rule); }
+.workkey li > button { width: 100%; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 22px; gap: 8px; align-items: center; padding: 4px 0; min-height: 40px; border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; }
+.yr-hands .workkey li > button { grid-template-columns: minmax(0, 1fr) auto 22px; }
+.workkey li > button > i { width: 10px; height: 10px; display: block; }
+.wk-v { color: var(--blue); display: grid; place-items: center; }
 .wk-name small, .wk-q small { display: block; color: var(--soft); font-size: 0.74rem; line-height: 1.2; }
 .wk-q { text-align: right; font-variant-numeric: tabular-nums; }
 .valve { border: 0; background: none; padding: 0; min-width: 36px; min-height: 36px; color: var(--blue); display: grid; place-items: center; cursor: pointer; border-radius: 50%; }
@@ -587,5 +589,35 @@ details.statute-group > summary { padding: 10px 0; border: 0; border-bottom: 1px
 .viewtabs .tlink { font-size: 11px; }
 .valve-sheet .bar { display: flex; justify-content: space-between; align-items: center; }
 .valve-sheet.single .law .lname strong { display: none; }
+
+/* Notes: every mechanic opens beside the thing it governs. The bottom menu is gone. */
+.workbar button { display: block; min-width: 3px; border: 0; border-radius: 0; padding: 0; cursor: pointer; }
+.yr-h { width: 100%; border: 0; border-radius: 0; background: none; padding: 0; color: var(--ink); font: inherit; cursor: pointer; }
+.clockbtn { border: 0; background: none; padding: 0; border-radius: 50%; cursor: pointer; flex: none; }
+button.race { display: block; width: 100%; text-align: left; color: var(--ink); font: inherit; font-size: 0.88rem; line-height: 1.4; border: 0; border-left: 3px solid var(--green); border-radius: 0; cursor: pointer; }
+button.race.bad { color: var(--red); border-left-color: var(--red); }
+.yr-cycle .tap { cursor: pointer; }
+.yr-cycle g.tap:hover path:last-child, .yr-cycle text.tap:hover { opacity: 0.8; }
+.toolbar button.when { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; min-height: 28px; }
+.kpis button.kpi { cursor: pointer; }
+.pop { position: fixed; z-index: 30; background: var(--panel); border: 1px solid var(--ink); border-radius: 4px; box-shadow: 0 6px 22px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; overflow: visible; }
+.pop[hidden] { display: none !important; }
+.pop-arrow { position: absolute; left: calc(var(--ax, 50%) - 7px); top: -7px; width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--ink); border-top: 1px solid var(--ink); transform: rotate(45deg); }
+.pop.above .pop-arrow { top: auto; bottom: -7px; transform: rotate(225deg); }
+.pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 4px 14px; flex: none; }
+.pop-head strong { font-family: var(--display); font-weight: 400; font-size: 1.1rem; }
+.pop-x { border: 0; background: none; color: var(--soft); min-width: 36px; min-height: 36px; padding: 0; text-align: center; font-size: 1rem; cursor: pointer; }
+.pop-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; line-height: 1.45; }
+.pop-body p { max-width: none; }
+.pfig { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; margin: 0; font-variant-numeric: tabular-nums; }
+.pfig dt { color: var(--soft); } .pfig dd { margin: 0; text-align: right; }
+.pfig dt, .pfig dd { border-top: 1px solid var(--rule); padding-top: 2px; }
+.psub { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); margin-top: 4px; }
+.pctl { border-top: 1px solid var(--ink); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pop-body .power { padding: 6px 0; }
+.charter-dock:empty { display: none; }
+.charter-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; max-width: 44rem; margin: 0 auto; background: var(--panel); border-top: 1px solid var(--rule); padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 6px; }
+#legend { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important; }
+.cockpit.full #sheet:not(.anchored) { bottom: calc(env(safe-area-inset-bottom, 0px) + 8px) !important; }
 </style>
 <div id="app"></div>

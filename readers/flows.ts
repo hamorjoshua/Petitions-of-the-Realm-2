@@ -137,6 +137,8 @@ export class Flows {
           else if (r.k === 'trade' && (r.kind === GRAIN || r.kind2 === GRAIN)) this.add('traded', r.kind === GRAIN ? r.q : r.q2);
           else if (r.k === 'give' && r.kind === GRAIN) this.add('given', r.q);
           else if (r.k === 'take' && r.kind === GRAIN && r.q > 0 && r.kind2 !== REAP) this.add('taken', r.q);
+          else if (r.k === 'born') this.add('born', 1);
+          else if (r.k === 'die') this.add(r.need >= 0 ? 'died of want' : r.cause >= 0 ? 'died of blows' : r.q < 2 ? 'died in infancy' : 'died of age', 1);
         }
       }
     };
