@@ -868,6 +868,7 @@ const controls: Controls = {
   boon: () => (s.court ? `<div class="pctl">${boonRow()}</div>` : ''),
   weight: () => (s.court ? `<div class="pctl">${weightRow()}</div>` : ''),
   rates: () => (s.court ? `<div class="pctl">${ratesBlock()}</div>` : ''),
+  rate: id => (s.court ? `<div class="pctl">${rateRow(id)}</div>` : ''),
   office: (slot, what) => {
     const c = s.court;
     if (!c) return '';
@@ -1075,9 +1076,9 @@ app.addEventListener('input', e => {
   slider.setAttribute('aria-valuetext', output.value);
   row.querySelector('.rate-tag')!.textContent = rateTag(rate);
   row.querySelector('.rate-cost')!.textContent = rateCost(k, rate);
-  const group = slider.closest('.rate-group')!;
-  const changed = group.querySelectorAll('.rate-value.adjusted').length;
-  group.querySelector('summary small')!.textContent = `${changed} adjusted`;
+  const group = slider.closest('.rate-group');
+  const small = group?.querySelector('summary small');
+  if (group && small) small.textContent = `${group.querySelectorAll('.rate-value.adjusted').length} adjusted`;
   // The live controls already reflect this render. Preserve focus on the next simulation paint.
   const host = document.getElementById('pop-body');
   if (host) host.dataset.h = host.innerHTML;
@@ -1097,18 +1098,21 @@ const weightRow = (): string => pick('tallageWeight', String(s.court!.policy.dia
 function dialsDeck(): string {
   return `${wordNote()}${boonRow()}${weightRow()}${ratesBlock()}`;
 }
-/** The schedule of assized rates: what every good is worth in days of work. */
-function ratesBlock(): string {
-  const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
-  const groups: [string, string[]][] = [['Food & Drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & Dress', ['timber', 'fleece', 'cloth']], ['Iron & Tools', ['ore', 'blade', 'coulter']]];
-  const row = (id: string): string => {
+/** One good's assized rate, with its slider. */
+function rateRow(id: string): string {
+  const rates = s.court!.policy.dials.rates ?? KINDS.map(() => 1);
     const k = KINDS.findIndex(kind => kind.id === id);
     if (k < 0) return '';
     const rate = rates[k] ?? 1, value = rateLabel(rate);
     const name = cap(id === 'haul' ? 'fish' : id === 'brine' ? 'salt' : id);
     return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><div class="rate-meta"><span class="rate-cost">${rateCost(k, rate)}</span> · <output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div></div>
       <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"><small class="rate-tag">${rateTag(rate)}</small></div>`;
-  };
+}
+/** The schedule of assized rates: what every good is worth in days of work. */
+function ratesBlock(): string {
+  const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
+  const groups: [string, string[]][] = [['Food & Drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & Dress', ['timber', 'fleece', 'cloth']], ['Iron & Tools', ['ore', 'blade', 'coulter']]];
+  const row = rateRow;
   return `<div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates once word arrives. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
     ${groups.map(([g, ids]) => {
       const open = document.querySelector<HTMLDetailsElement>(`details[data-rgroup="${g}"]`)?.open;

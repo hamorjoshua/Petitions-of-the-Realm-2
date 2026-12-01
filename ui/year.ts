@@ -3,8 +3,8 @@
 // Every band is sized by what moved in the period chosen, and every part of the drawing opens a note on what it is,
 // what moves it, and the laws and offices that act on it.
 
-import { almanac, total, FOOD, CORN, type Flows, type FlowWeek } from '../readers/flows.ts';
-import { KINDS, P, STOCKS } from '../sim/tables.ts';
+import { almanac, total, FOOD, CORN, type Flows, type FlowWeek, type Totals } from '../readers/flows.ts';
+import { KINDS, NEEDS, P, STOCKS, TOIL } from '../sim/tables.ts';
 import { placeName } from '../readers/names.ts';
 import type { State } from '../sim/types.ts';
 
@@ -22,7 +22,7 @@ export function periodWeeks(F: Flows, now: number, p: Period): { weeks: FlowWeek
   return { weeks: F.span(prev, start), label: `last ${SEASONS[seasonIndex(prev)]!.toLowerCase()}` };
 }
 
-const n = (x: number): string => (Math.round(x) || 0).toLocaleString('en-GB');
+const n = (x: number): string => (Math.abs(x) < 10 && !Number.isInteger(x) && Math.abs(x) >= 0.05 ? x.toFixed(1) : (Math.round(x) || 0).toLocaleString('en-GB'));
 const pct = (a: number, b: number): string => (b > 0 ? `${Math.round((100 * a) / b)}%` : '–');
 
 /** The controls a note may carry, rendered by the screen that owns them. */
@@ -31,6 +31,7 @@ export interface Controls {
   boon(): string;
   weight(): string;
   rates(): string;
+  rate(kind: string): string;
   office(slot: 'eyre' | 'stay' | 'purveyance', what: string): string;
   powers(kind: 'lord' | 'priest' | 'body'): string;
 }
@@ -83,9 +84,10 @@ const WORKS: { key: string; name: string; ids: string[]; col: string; valve: boo
   { key: 'woods', name: 'Felling', ids: ['felling'], col: '#7d8f5a', valve: true },
   { key: 'herds', name: 'Herds', ids: ['culling'], col: '#b5643c', valve: true },
   { key: 'crafts', name: 'Crafts and building', ids: ['digging', 'panning', 'forging', 'wrighting', 'weaving', 'salting', 'smoking', 'brewing', 'raising'], col: 'var(--amber)', valve: true },
+  { key: 'carry', name: 'Carrying goods to trade', ids: [], col: '#9a7b4f', valve: true },
   { key: 'rest', name: 'Rest', ids: ['resting'], col: 'var(--rule)', valve: false },
 ];
-const workDays = (T: ReturnType<typeof total>, w: (typeof WORKS)[number]): number => (w.great ? Object.values(T.greatDays).reduce((a, x) => a + x, 0) : w.ids.reduce((a, id) => a + (T.days[id] ?? 0), 0));
+const workDays = (T: Totals, w: (typeof WORKS)[number]): number => (w.key === 'carry' ? T.carry : w.great ? Object.values(T.greatDays).reduce((a, x) => a + x, 0) : w.ids.reduce((a, id) => a + (T.days[id] ?? 0), 0));
 
 function labour(weeks: FlowWeek[]): string {
   const T = total(weeks), all = WORKS.reduce((a, w) => a + workDays(T, w), 0);
@@ -142,6 +144,86 @@ function cycle(weeks: FlowWeek[]): string {
   return `<div class="yr-cycle"><svg viewBox="0 0 360 ${H}" role="img" aria-label="The cycle of grain and food over the period">${p.join('')}</svg></div>`;
 }
 
+
+/** Goods by family, for the wheel's colours. */
+const FAMILY: Record<string, string> = { grain: '#639922', meat: '#b5643c', haul: '#3d5f7a', cured: '#8a5a3c', ale: '#b07d2b', brine: '#9aa3a8', timber: '#7d8f5a', fleece: '#c9b48a', cloth: '#6e4a6b', ore: '#6d6558', blade: '#444441', coulter: '#2c2c2a' };
+export const goodName = (id: string): string => (id === 'haul' ? 'fish' : id === 'brine' ? 'salt' : id === 'coulter' ? 'ploughshares' : id === 'blade' ? 'blades' : id);
+const value = (k: number, q: number): number => q * TOIL[k]!;
+/** Every pair of goods swapped, unordered, with its worth in days of work. */
+function pairs(T: Totals): { i: number; j: number; v: number }[] {
+  const m = new Map<string, { i: number; j: number; v: number }>();
+  for (const [key, row] of Object.entries(T.swaps)) {
+    const [g, t] = key.split('>').map(Number) as [number, number], i = Math.min(g, t), j = Math.max(g, t), id = `${i}-${j}`;
+    const e = m.get(id) ?? { i, j, v: 0 };
+    e.v += value(g, row[1]!);
+    m.set(id, e);
+  }
+  return [...m.values()].filter(e => e.v > 0);
+}
+
+/** The wheel of trade: each good that changed hands on a ring, and a band between every two goods swapped for each other. */
+function wheel(T: Totals): string {
+  const P2 = pairs(T);
+  if (!P2.length) return '<p class="small soft">No goods changed hands.</p>';
+  const worth = new Map<number, number>();
+  for (const e of P2) { worth.set(e.i, (worth.get(e.i) ?? 0) + e.v); worth.set(e.j, (worth.get(e.j) ?? 0) + e.v); }
+  const goods = [...worth.keys()].sort((a, b) => a - b), all = [...worth.values()].reduce((a, x) => a + x, 0);
+  const cx = 180, cy = 150, R = 96, gap = goods.length > 1 ? 0.05 : 0, span = Math.PI * 2 - gap * goods.length;
+  const arc = new Map<number, [number, number]>();
+  let a0 = -Math.PI / 2;
+  for (const k of goods) { const a1 = a0 + (span * worth.get(k)!) / all; arc.set(k, [a0, a1]); a0 = a1 + gap; }
+  // Each good's arc is shared out among its partners, so that every band leaves from its own stretch of the ring.
+  const cursor = new Map(goods.map(k => [k, arc.get(k)![0]]));
+  const at = (k: number, v: number): number => { const [b0, b1] = arc.get(k)!, a = cursor.get(k)!, d = ((b1 - b0) * v) / worth.get(k)!; cursor.set(k, a + d); return a + d / 2; };
+  const pt = (a: number, r = R): [number, number] => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const top = Math.max(...P2.map(e => e.v));
+  const parts: string[] = [];
+  for (const e of [...P2].sort((x, y) => y.v - x.v)) {
+    const ai = at(e.i, e.v), aj = at(e.j, e.v), [x1, y1] = pt(ai, R - 6), [x2, y2] = pt(aj, R - 6), w = Math.max(1.5, (16 * e.v) / top);
+    const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${cx} ${cy} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    parts.push(`<g class="tap" data-pop="swap:${e.i}-${e.j}"><path d="${d}" stroke="transparent" stroke-width="${Math.max(w, 16)}" fill="none"/><path d="${d}" stroke="${FAMILY[KINDS[e.i]!.id] ?? 'var(--soft)'}" stroke-opacity="0.55" stroke-width="${w}" fill="none"/></g>`);
+  }
+  // Labels sit outside the ring; on each side they are pushed apart so that small neighbours do not overprint.
+  const labels = new Map<number, { x: number; y: number; anchor: string }>();
+  for (const k of goods) { const [b0, b1] = arc.get(k)!, mid = (b0 + b1) / 2, [x, y] = pt(mid, R + 16); labels.set(k, { x, y, anchor: Math.cos(mid) > 0.25 ? 'start' : Math.cos(mid) < -0.25 ? 'end' : 'middle' }); }
+  for (const side of ['start', 'end']) {
+    const list = goods.map(k => labels.get(k)!).filter(l => l.anchor === side).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < list.length; i++) if (list[i]!.y - list[i - 1]!.y < 15) list[i]!.y = list[i - 1]!.y + 15;
+  }
+  for (const k of goods) {
+    const [b0, b1] = arc.get(k)!, [x0, y0] = pt(b0), [x1, y1] = pt(b1), large = b1 - b0 > Math.PI ? 1 : 0, L = labels.get(k)!, lx = L.x, ly = L.y;
+    const id = KINDS[k]!.id, anchor = L.anchor;
+    parts.push(`<g class="tap" data-pop="good:${id}"><path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="transparent" stroke-width="22" fill="none"/><path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${FAMILY[id] ?? 'var(--soft)'}" stroke-width="8" fill="none"/>
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="yr-s" text-anchor="${anchor}" dominant-baseline="central">${goodName(id)}</text></g>`);
+  }
+  return `<div class="yr-cycle"><svg viewBox="0 0 360 300" role="img" aria-label="What was swapped for what">${parts.join('')}</svg></div>`;
+}
+
+/** The ways of dealing, as the realm speaks of them: what the house in want gave, for what. */
+export const WAYS: Record<string, [string, string]> = {
+  'L>D': ['Hiring on credit', 'Days of work now, for goods to be paid later.'],
+  'G>D': ['Wages', 'Days of work, paid in goods at once.'],
+  'L>G': ['Loans', 'Goods now, to be repaid in goods later.'],
+  'D>G': ['Working for goods', 'A house short of something works for it.'],
+  'LS>D': ['Hiring on surety of ground', 'Days of work for goods later, with ground standing surety.'],
+  'DS>G': ['Work owed on surety of ground', 'Goods now for days of work later, with ground standing surety.'],
+  'G>U': ['Rent paid down', 'Goods for the use of another’s ground.'],
+  'Y>U': ['Shares of the yield', 'The use of ground for a share of what it yields.'],
+  'D>U': ['Labour rent', 'Days of work for the use of ground.'],
+  'U>D': ['Ground let for work', 'The use of ground given for days of work.'],
+  'U>G': ['Ground let for goods', 'The use of ground given for goods.'],
+};
+const wayName = (w: string): string => WAYS[w]?.[0] ?? w;
+
+function between(weeks: FlowWeek[]): string {
+  const T = total(weeks), swaps = Object.values(T.swaps).reduce((a, r) => a + r[0]!, 0), off = Object.values(T.swaps).reduce((a, r) => a + r[3]!, 0);
+  const bargains = Object.entries(T.bargains).sort((a, b) => b[1][0]! - a[1][0]!);
+  return `<section class="yr-hands"><button class="yr-h" data-pop="trade"><span class="label">Trade</span><span>${n(swaps)} swaps · ${n(T.carry)} days carrying${off ? ` · ${n(off)} off the assize` : ''}</span></button>
+    ${wheel(T)}
+    <div class="psub">Bargains struck</div>
+    <ul class="workkey">${bargains.length ? bargains.map(([w, r]) => `<li><button data-pop="bargain:${w}"><span class="wk-name">${wayName(w)}</span><span class="wk-q">${n(r[0]!)}</span><span class="wk-v">${VALVE}</span></button></li>`).join('') : '<li class="small soft">No bargains struck.</li>'}</ul></section>`;
+}
+
 const HANDS: [string, string, string, boolean][] = [['repaid', 'Repaid on debts', 'repaid', true], ['traded', 'Traded', 'traded', true], ['given', 'Given', 'given', false], ['taken', 'Taken by force', 'taken', false], ['relief', 'Moved to hungry houses by the Chancery', 'court to commons', true]];
 function hands(weeks: FlowWeek[]): string {
   const T = total(weeks).f;
@@ -153,12 +235,12 @@ export function yearView(s: State, F: Flows, p: Period): string {
   const head = `<section class="yr-top">${clock(s)}<div class="yr-intro"><div class="yr-when">${SEASONS[seasonIndex(s.t)]} · week ${((s.t % 52) + 52) % 52 + 1}</div>
     <p class="small soft">Figures are for ${label}${weeks.length ? `, ${weeks.length} week${weeks.length === 1 ? '' : 's'}` : ''}. Every part of the drawing opens a note on what it is and what acts on it.</p></div></section>`;
   if (!weeks.length) return `<div class="year">${head}<p class="soft small yr-empty">The ledger opens when the first week has passed.</p></div>`;
-  return `<div class="year">${head}${race(s, F)}${labour(weeks)}${cycle(weeks)}${hands(weeks)}</div>`;
+  return `<div class="year">${head}${race(s, F)}${labour(weeks)}${cycle(weeks)}${between(weeks)}${hands(weeks)}</div>`;
 }
 
 // --- The notes ---
 
-const rows = (r: [string, string | number][]): string => `<dl class="pfig">${r.map(([a, b]) => `<dt>${a}</dt><dd>${typeof b === 'number' ? n(b) : b}</dd>`).join('')}</dl>`;
+const rows = (r: [string, string | number][]): string => `<dl class="pfig">${r.map(([a, b]) => `<dt>${a.charAt(0).toUpperCase() + a.slice(1)}</dt><dd>${typeof b === 'number' ? n(b) : b}</dd>`).join('')}</dl>`;
 const para = (t: string): string => `<p>${t}</p>`;
 const soft = (t: string): string => `<p class="small soft">${t}</p>`;
 const sub = (t: string): string => `<div class="psub">${t}</div>`;
@@ -217,11 +299,39 @@ export function yearPop(id: string, s: State, F: Flows, period: Period, C: Contr
     case 'hand:taken': return { title: 'Taken by force', body: per(para('A house in want with little scruple may take from another’s store. The holder resists if it can, and the taking breeds feuds.') + rows([['Taken', g('taken')]])) };
     case 'hand:relief': return { title: 'Relief in dearth', body: per(para('What the Chancery moves to hungry houses: grain forfeited by well-stocked houses in a dearth under the law on hoarding, deliveries ordered by the Purveyance Office, and what the bailiffs give out on the quarter day.') + rows([['Moved to common houses', g('court to commons')], ['Taken from lords', g('court from lords')], ['Taken from the church', g('court from priests')]])) + C.law('hoarding') + C.weight() + C.office('purveyance', 'Feed starving houses from rich estates. The estates hold it against you.') + C.office('stay', 'Halt seizures for debt and cool the factions. New credit is chilled.') };
   }
+
+  if (id === 'trade') {
+    const swaps = Object.values(T.swaps).reduce((a, r) => a + r[0]!, 0), off = Object.values(T.swaps).reduce((a, r) => a + r[3]!, 0);
+    const who = (from: string, to: string): number => (T.traders[`${from}>${to}`] ?? 0);
+    const why = Object.entries(T.needs).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k === 'none' ? 'no pressing need' : k, v] as [string, number]);
+    return { title: 'Trade', body: per(para('There is no market and no price. Two houses swap when each values what the other has more than what it gives up, at a rate between their two valuations. Under the Chancery a dealing goes at the assized rates in days of work; where either side refuses those terms, strangers with no one to witness may still deal off the assize, at a risk. Every swap costs the one who sought it days of carrying, more for heavy goods and long roads.') + rows([['Swaps', swaps], ['Off the assize', off], ['Days spent carrying', T.carry], ['Taken by the Crown in tolls, days’ worth', T.toll], ['Forfeit for dealing off the assize, days’ worth', T.forfeit]]) + sub('Who dealt with whom') + rows([['Common houses among themselves', who('commons', 'commons')], ['Common houses with lords', who('commons', 'lords') + who('lords', 'commons')], ['Common houses with the church', who('commons', 'priests') + who('priests', 'commons')], ['Common houses with bailiffs', who('commons', 'bailiffs') + who('bailiffs', 'commons')]]) + (why.length ? sub('What sent them to trade') + rows(why) : '')) + C.rates() + C.office('eyre', 'Find out hidden shares and dealing off the assize.') };
+  }
+  if (id.startsWith('good:')) {
+    const gid = id.slice(5), k = KINDS.findIndex(x => x.id === gid);
+    if (k < 0) return null;
+    const kind = KINDS[k]!, serves = Object.entries(kind.serves ?? {}).map(([need]) => need).join(', '), aids = Object.keys(kind.aids ?? {}).map(a => (a === 'cut' ? 'reaping, felling and culling' : a === 'till' ? 'sowing' : a)).join(', ');
+    const with_ = Object.entries(T.swaps).flatMap(([key, r]) => { const [g, t] = key.split('>').map(Number) as [number, number]; return g === k ? [[`given for ${goodName(KINDS[t]!.id)}`, r[1]!] as [string, number]] : t === k ? [[`got for ${goodName(KINDS[g]!.id)}`, r[2]!] as [string, number]] : []; }).sort((a, b) => b[1] - a[1]);
+    const hold = T.goods[String(k)] ?? {}, names: Record<string, string> = { commons: 'Common houses', lords: 'Lords', priests: 'Church', bailiffs: 'Bailiffs' };
+    return { title: goodName(gid).charAt(0).toUpperCase() + goodName(gid).slice(1), body: per(para(`${serves ? `Serves ${serves}.` : ''}${aids ? ` Makes ${aids} go further.` : ''} At the customary rate a unit is worth ${TOIL[k]! < 1 ? TOIL[k]!.toFixed(2) : TOIL[k]!.toFixed(1)} days of work.`) + (with_.length ? sub('What it went for') + rows(with_) : '') + (Object.keys(hold).length ? sub('Taken in (+) or let go (−), by holder') + rows(Object.entries(hold).map(([h, v]) => [names[h] ?? h, `${v >= 0 ? '+' : ''}${n(v)}`])) : '')) + C.rate(gid) };
+  }
+  if (id.startsWith('swap:')) {
+    const [i, j] = id.slice(5).split('-').map(Number) as [number, number];
+    if (!KINDS[i] || !KINDS[j]) return null;
+    const a = T.swaps[`${i}>${j}`] ?? [0, 0, 0, 0], b = T.swaps[`${j}>${i}`] ?? [0, 0, 0, 0], ni = goodName(KINDS[i]!.id), nj = goodName(KINDS[j]!.id);
+    const assize = TOIL[i]! / TOIL[j]!;
+    const dir = (r: number[], give: string, get: string): [string, string | number][] => (r[0]! > 0 ? [[`${give} given for ${get}`, r[1]!], [`${get} got`, r[2]!], ['Swaps', r[0]!], ['Off the assize', r[3]!]] : []);
+    return { title: `${ni.charAt(0).toUpperCase() + ni.slice(1)} and ${nj}`, body: per(para(`At customary rates one of ${ni} is worth ${assize >= 1 ? assize.toFixed(1) : assize.toFixed(2)} of ${nj}. A swap at the assize goes at the rates set below; one dealt off the assize goes at whatever the two houses settled.`) + rows([...dir(a, ni, nj), ...dir(b, nj, ni)])) + C.rate(KINDS[i]!.id) + C.rate(KINDS[j]!.id) };
+  }
+  if (id.startsWith('bargain:')) {
+    const w = id.slice(8), r = T.bargains[w] ?? [0, 0], [name, what] = WAYS[w] ?? [w, ''];
+    const later = w.startsWith('L') || w.endsWith('S>D') || w.startsWith('DS'), surety = w.includes('S'), ground = w.includes('U');
+    return { title: name, body: per(para(`${what} Nobody wrote these ways down: a house in want tries giving something it has for the thing it lacks, and if both gain, both now know the way.`) + rows([['Struck', r[0]!]])) + (later || surety ? C.law('credit') : '') + (ground ? C.law('sublet') : '') + (later ? C.office('stay', 'Halt seizures for debt and cool the factions. New credit is chilled.') : '') };
+  }
   if (id.startsWith('work:')) {
     const w = WORKS.find(x => x.key === id.slice(5));
     if (!w) return null;
     const q = workDays(T, w), all = WORKS.reduce((a, x) => a + workDays(T, x), 0);
-    const by: [string, number][] = w.great ? Object.entries(T.greatDays).sort((a, b) => b[1] - a[1]) : w.ids.map(id2 => [id2, T.days[id2] ?? 0]);
+    const by: [string, number][] = w.key === 'carry' ? [] : w.great ? Object.entries(T.greatDays).sort((a, b) => b[1] - a[1]) : w.ids.map(id2 => [id2, T.days[id2] ?? 0]);
     const what: Record<string, string> = {
       field: 'Days common houses spend sowing and reaping their own ground. Reaping in time is what stands between the corn and the frost.',
       great: 'Days worked by the households of lords, priests and bailiffs, including the boon-work their tenants owe and give instead of working their own fields.',
@@ -230,8 +340,9 @@ export function yearPop(id: string, s: State, F: Flows, period: Period, C: Contr
       herds: 'Days spent culling the herds for meat and fleece.',
       crafts: 'Days spent digging, panning salt, forging, wrighting, weaving, curing, brewing and raising halls.',
       rest: 'Rest is a need like any other: a house that never rests wears down.',
+      carry: 'Days spent carrying goods to and from a trade. Heavy goods and long roads cost more, and every day carrying is a day not worked.',
     };
-    const ctl = w.key === 'field' ? C.law('rest') + C.rates() : w.key === 'great' ? C.boon() : w.key === 'waters' ? C.law('waters') : w.key === 'woods' ? C.law('woods') : w.key === 'herds' ? C.law('herds') : w.key === 'crafts' ? C.rates() : '';
+    const ctl = w.key === 'field' ? C.law('rest') + C.rates() : w.key === 'great' ? C.boon() : w.key === 'waters' ? C.law('waters') : w.key === 'woods' ? C.law('woods') : w.key === 'herds' ? C.law('herds') : w.key === 'crafts' ? C.rates() : w.key === 'carry' ? C.rates() : '';
     return { title: w.name, body: per(para(what[w.key]!) + rows([['Days', q], ['Share of all work', pct(q, all)], ...by.filter(([, v]) => v > 0), ...(w.great ? [['Boon-work from tenants', T.boon] as [string, number]] : [])])) + ctl };
   }
   return null;

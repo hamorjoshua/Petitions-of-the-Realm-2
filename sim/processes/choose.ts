@@ -5,7 +5,7 @@ import { acrossPale, designationAt } from '../regions.ts';
 import { exp } from '../math.ts';
 import { AIDERS, BY_HARM, Kn, NEEDS, NK, NN, NS, P, Rc, St, TOIL } from '../tables.ts';
 import { askAhead, cover, drive, welfare, welfareLater, zeros } from '../value.ts';
-import { around, bloodPriceWeight, bond, dist, grown, head, hearthIndex, holdsByCell, kinOf, muster, near, rec, struggle, sheltered, tenancies, tie, top, warm, type Tenancy } from '../util.ts';
+import { around, bloodPriceWeight, bond, dist, grown, head, hearthIndex, holdsByCell, kinOf, muster, near, rec, struggle, sheltered, tenancies, tie, top, warm, type Tenancy, tap } from '../util.ts';
 import { bear } from './grow.ts';
 import { tBar } from './sky.ts';
 import { creditTerm, peaceBetween, hitStatute, staffed, boundByLaw, chilled, workBarred, obeys, freeByLaw, rateOf, statute, tollOn, toCrown, underWatch, upheld } from '../court/court.ts';
@@ -507,10 +507,12 @@ function deal(s: State, L: Land, cs: Map<number, Ctx>, kin: Map<number, Set<numb
       // Between valleys the Crown takes its part of what each side receives.
       a.store[k] = a.store[k]! + qk * (1 - cut); a.store[j] = a.store[j]! - qj;
       b.store[k] = b.store[k]! - qk; b.store[j] = b.store[j]! + qj * (1 - cut);
-      if (cut > 0) { toCrown(s, k, qk * cut, 'tolls'); toCrown(s, j, qj * cut, 'tolls'); }
+      if (cut > 0) { toCrown(s, k, qk * cut, 'tolls'); toCrown(s, j, qj * cut, 'tolls'); tap('toll', a.id, -1, k, qk * cut); tap('toll', b.id, -1, j, qj * cut); }
+      if (black) tap('offassize', a.id, b.id, k, qk);
       // A dealing off the assize, found out by strict bailiffs or the justices in eyre, forfeits a fifth of what changed hands.
-      if (black && underWatch(s)) { const fa = Math.min(a.store[k]!, qk * 0.2), fb = Math.min(b.store[j]!, qj * 0.2); a.store[k] = a.store[k]! - fa; b.store[j] = b.store[j]! - fb; toCrown(s, k, fa, 'dealing off the assize'); toCrown(s, j, fb, 'dealing off the assize'); }
+      if (black && underWatch(s)) { const fa = Math.min(a.store[k]!, qk * 0.2), fb = Math.min(b.store[j]!, qj * 0.2); a.store[k] = a.store[k]! - fa; b.store[j] = b.store[j]! - fb; toCrown(s, k, fa, 'dealing off the assize'); toCrown(s, j, fb, 'dealing off the assize'); tap('forfeit', a.id, -1, k, fa); tap('forfeit', b.id, -1, j, fb); }
       a.spent += carryDays(k, j, qk, rate, distance);
+      tap('carry', a.id, b.id, -1, carryDays(k, j, qk, rate, distance));
       warm(s, a.id, b.id, P.warm); warm(s, b.id, a.id, P.warm);
       rec(s, 'trade', { a: a.id, b: b.id, kind: k, q: qk, kind2: j, q2: qj, need: A.scarce, cell: b.home });
       return;

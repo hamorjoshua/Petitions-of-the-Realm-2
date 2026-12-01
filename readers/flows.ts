@@ -3,7 +3,7 @@
 // (dues, boon-work, frost, pests, what is eaten and what spoils). It changes nothing in the state.
 // This file is a reader: it may name things; the rules may not.
 
-import { KINDS, RECIPES, STOCKS } from '../sim/tables.ts';
+import { KINDS, NEEDS, RECIPES, STOCKS, TOIL } from '../sim/tables.ts';
 import { tBar } from '../sim/processes/sky.ts';
 import { watcher } from '../sim/util.ts';
 import { weekOf, type State } from '../sim/types.ts';
@@ -41,6 +41,18 @@ export interface FlowWeek {
   standing: number;
   grain: Record<Holder, number>;
   food: number;
+  /** Trade: days spent carrying goods to it; each swap by what was given for what (`given>got`, kind ids) as
+   *  [swaps, given, got, swaps off the assize]; who dealt with whom (`holder>holder`); what each kind of holder took in
+   *  (+) or let go (−) of each kind; the needs that sent houses to trade; bargains by way of dealing as [count, goods];
+   *  and what the Crown took in tolls and forfeits, in days of work. */
+  carry?: number;
+  swaps?: Record<string, number[]>;
+  traders?: Record<string, number>;
+  goods?: Record<string, Record<string, number>>;
+  needs?: Record<string, number>;
+  bargains?: Record<string, number[]>;
+  toll?: number;
+  forfeit?: number;
 }
 
 const holderOf = (s: State, id: number): Holder => {
@@ -68,13 +80,16 @@ export class Flows {
   private mark = { standing: 0, total: 0 };
   private keep: number;
   private courtFrom: Record<Holder, number> | null = null;
+  /** Swaps dealt off the assize this week, as giver, taker and the kind taken, to be matched to their record. */
+  private black: [number, number, number][] = [];
 
   constructor(keep = 156) { this.keep = keep; }
 
   /** Begin a week, before the court sits. */
   open(s: State): void {
     const w0 = weigh(s);
-    this.cur = { t: s.t, souls: 0, days: {}, greatDays: {}, boon: 0, f: {}, standing: 0, grain: w0.grain, food: 0 };
+    this.cur = { t: s.t, souls: 0, days: {}, greatDays: {}, boon: 0, f: {}, standing: 0, grain: w0.grain, food: 0, carry: 0, swaps: {}, traders: {}, goods: {}, needs: {}, bargains: {}, toll: 0, forfeit: 0 };
+    this.black = [];
     this.courtFrom = { ...w0.grain };
   }
 
@@ -89,6 +104,10 @@ export class Flows {
     for (const h of HOLDERS) { const d = now[h] - from[h]; if (d > 0) this.add(`court to ${h}`, d); else this.add(`court from ${h}`, -d); }
     watcher.tap = (what, a, b, kind, q) => {
       if (what === 'boon') { W.boon += q; return; }
+      if (what === 'carry') { W.carry = (W.carry ?? 0) + q; return; }
+      if (what === 'toll') { W.toll = (W.toll ?? 0) + q * TOIL[kind]!; return; }
+      if (what === 'forfeit') { W.forfeit = (W.forfeit ?? 0) + q * TOIL[kind]!; return; }
+      if (what === 'offassize') { this.black.push([a, b, kind]); return; }
       if (what === 'frost') { if (kind === CORN) this.add('frost', q); return; }
       if (what === 'prey') { if (kind === CORN) this.add('blight', q); return; }
       if (what === 'flood') { if (a < 0 && kind === CORN) this.add('field flood', q); else if (a >= 0) { this.add('store flood', q * FOOD[kind]!); if (kind === GRAIN) this.add('store flood grain', q); } return; }
@@ -138,6 +157,20 @@ export class Flows {
           else if (r.k === 'give' && r.kind === GRAIN) this.add('given', r.q);
           else if (r.k === 'take' && r.kind === GRAIN && r.q > 0 && r.kind2 !== REAP) this.add('taken', r.q);
           else if (r.k === 'born') this.add('born', 1);
+          if (r.k === 'trade') {
+            // `a` took `kind` from `b` and gave `kind2` for it.
+            const key = `${r.kind2}>${r.kind}`, row = (W.swaps![key] ??= [0, 0, 0, 0]);
+            const bi = this.black.findIndex(([x, y, k]) => x === r.a && y === r.b && k === r.kind), off = bi >= 0;
+            if (off) this.black.splice(bi, 1);
+            row[0]! += 1; row[1]! += r.q2; row[2]! += r.q; if (off) row[3]! += 1;
+            const ha = holderOf(st, r.a), hb = holderOf(st, r.b), G = W.goods!;
+            W.traders![`${ha}>${hb}`] = (W.traders![`${ha}>${hb}`] ?? 0) + 1;
+            (G[r.kind] ??= {})[ha] = (G[r.kind]![ha] ?? 0) + r.q; G[r.kind]![hb] = (G[r.kind]![hb] ?? 0) - r.q;
+            (G[r.kind2] ??= {})[ha] = (G[r.kind2]![ha] ?? 0) - r.q2; G[r.kind2]![hb] = (G[r.kind2]![hb] ?? 0) + r.q2;
+            const need = r.need >= 0 ? NEEDS[r.need]!.id : 'none';
+            W.needs![need] = (W.needs![need] ?? 0) + 1;
+          }
+          if (r.k === 'promise' && r.way) { const row = (W.bargains![r.way] ??= [0, 0]); row[0]! += 1; row[1]! += r.q; }
           else if (r.k === 'die') this.add(r.need >= 0 ? 'died of want' : r.cause >= 0 ? 'died of blows' : r.q < 2 ? 'died in infancy' : 'died of age', 1);
         }
       }
@@ -162,16 +195,27 @@ export class Flows {
 }
 
 /** Sum the flows and days of several weeks. */
-export function total(weeks: FlowWeek[]): { f: Record<string, number>; days: Record<string, number>; greatDays: Record<string, number>; boon: number } {
+export interface Totals {
+  f: Record<string, number>; days: Record<string, number>; greatDays: Record<string, number>; boon: number;
+  carry: number; swaps: Record<string, number[]>; traders: Record<string, number>; goods: Record<string, Record<string, number>>;
+  needs: Record<string, number>; bargains: Record<string, number[]>; toll: number; forfeit: number;
+}
+export function total(weeks: FlowWeek[]): Totals {
   const f: Record<string, number> = {}, days: Record<string, number> = {}, greatDays: Record<string, number> = {};
-  let boon = 0;
+  const swaps: Record<string, number[]> = {}, traders: Record<string, number> = {}, goods: Record<string, Record<string, number>> = {}, needs: Record<string, number> = {}, bargains: Record<string, number[]> = {};
+  let boon = 0, carry = 0, toll = 0, forfeit = 0;
+  const addRow = (into: Record<string, number[]>, from: Record<string, number[]> | undefined): void => { for (const [k, v] of Object.entries(from ?? {})) { const r = (into[k] ??= v.map(() => 0)); v.forEach((x, i) => { r[i] = (r[i] ?? 0) + x; }); } };
+  const addNum = (into: Record<string, number>, from: Record<string, number> | undefined): void => { for (const [k, v] of Object.entries(from ?? {})) into[k] = (into[k] ?? 0) + v; };
   for (const w of weeks) {
+    carry += w.carry ?? 0; toll += w.toll ?? 0; forfeit += w.forfeit ?? 0;
+    addRow(swaps, w.swaps); addRow(bargains, w.bargains); addNum(traders, w.traders); addNum(needs, w.needs);
+    for (const [k, v] of Object.entries(w.goods ?? {})) addNum((goods[k] ??= {}), v);
     for (const [k, v] of Object.entries(w.f)) f[k] = (f[k] ?? 0) + v;
     for (const [k, v] of Object.entries(w.days)) days[k] = (days[k] ?? 0) + v;
     for (const [k, v] of Object.entries(w.greatDays)) greatDays[k] = (greatDays[k] ?? 0) + v;
     boon += w.boon;
   }
-  return { f, days, greatDays, boon };
+  return { f, days, greatDays, boon, carry, swaps, traders, goods, needs, bargains, toll, forfeit };
 }
 
 /** The almanac: in which weeks of the year corn can grow, and in which the frost usually kills it, from the seasonal
