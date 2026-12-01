@@ -3,7 +3,7 @@
 
 import { AIDERS, Kn, NS, P, Rc, St } from '../tables.ts';
 import { hitStatute, workBarred, obeys, measureOf, statute, titheSkim, toCrown, dialAt } from '../court/court.ts';
-import { around, dist, head, near, sheltered, hearthIndex, holdsByCell, kinOf, payRent, rec, struggle, tenancies, tie } from '../util.ts';
+import { around, dist, head, near, sheltered, hearthIndex, holdsByCell, kinOf, payRent, rec, struggle, tap, tenancies, tie } from '../util.ts';
 import { bear } from './grow.ts';
 import type { Body, Bond, State, Work } from '../types.ts';
 
@@ -96,6 +96,7 @@ export function make(s: State): void {
         if (ceiling < share && q * m > 0) hitStatute(s,'tithe');
         const owed = Math.min(b.store[k]!, q * m * Math.min(share, ceiling)), pay = hides ? owed / 2 : owed;
         b.store[k] = b.store[k]! - pay; to.store[k] = to.store[k]! + pay * (1 - skim);
+        tap(bd.way || 'yield', b.id, to.id, k, pay * (1 - skim)); tap('skim', b.id, -1, k, pay * skim); tap('hid', b.id, -1, k, owed - pay);
         if (skim > 0) toCrown(s, k, pay * skim, 'the Crown’s part of the tithe');
         if (bd.way === 'crown') { to.owedUp[k] = (to.owedUp[k] ?? 0) + pay; b.paidUp += pay; if (hides) b.hid[k] = (b.hid[k] ?? 0) + owed - pay; }
       }
@@ -105,14 +106,14 @@ export function make(s: State): void {
     if (lw && !r.from.some(([st]) => St[st]!.sown)) for (const bd of dues.get(b.id) ?? []) {
       if (bd.way !== 'crown' || !s.bodies[bd.b]!.alive) continue;
       const to = s.bodies[bd.b]!;
-      for (const [k, q] of r.out) if (lw[k]) { const pay = Math.min(b.store[k]!, q * m * lw[k]!); b.store[k] = b.store[k]! - pay; to.store[k] = to.store[k]! + pay; to.owedUp[k] = (to.owedUp[k] ?? 0) + pay; }
+      for (const [k, q] of r.out) if (lw[k]) { const pay = Math.min(b.store[k]!, q * m * lw[k]!); b.store[k] = b.store[k]! - pay; to.store[k] = to.store[k]! + pay; tap('crown', b.id, to.id, k, pay); to.owedUp[k] = (to.owedUp[k] ?? 0) + pay; }
     }
     // Whoever holds the sole right to this work here takes a share, unless the worker holds such a right too.
     const sole = rightsOn.get(`${j.w.r}:${j.w.cell}`) ?? [];
     if (sole.length && !sole.some(x => x.a === b.id)) for (const bd of sole) {
       const to = s.bodies[bd.a]!;
       if (!to.alive || bd.easedTo > s.t) continue;
-      for (const [k, q] of r.out) { const pay = Math.min(b.store[k]!, q * m * bd.share); b.store[k] = b.store[k]! - pay; to.store[k] = to.store[k]! + pay; }
+      for (const [k, q] of r.out) { const pay = Math.min(b.store[k]!, q * m * bd.share); b.store[k] = b.store[k]! - pay; to.store[k] = to.store[k]! + pay; tap('right', b.id, to.id, k, pay); }
       bd.used = s.t;
     }
     const wk = `${j.w.r}:${j.w.cell}`;

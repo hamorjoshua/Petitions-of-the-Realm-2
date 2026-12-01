@@ -25,6 +25,12 @@ export function near(side: number, i: number, r: number): number[] {
   return out;
 }
 
+/** A watcher outside the rules. The rules report to it what moved and when each process ends; nothing in the rules
+ *  ever reads it back, so a realm watched and a realm unwatched are the same realm. `what` is the way of a bond or the
+ *  name of a loss; `a` gives and `b` receives (-1 where nobody does); `kind` indexes stores, or stocks for land. */
+export const watcher: { tap: ((what: string, a: number, b: number, kind: number, q: number) => void) | null; after: ((process: string, s: State) => void) | null } = { tap: null, after: null };
+export const tap = (what: string, a: number, b: number, kind: number, q: number): void => { if (watcher.tap && q > 0) watcher.tap(what, a, b, kind, q); };
+
 /** Write one elementary happening into the week's record. */
 export function rec(s: State, k: string, f: Partial<Rec> = {}): Rec {
   const r: Rec = { id: s.nrec++, t: s.t, k, a: -1, b: -1, cell: -1, kind: -1, q: 0, kind2: -1, q2: 0, need: -1, cause: -1, ...f };
@@ -160,6 +166,7 @@ export function payRent(s: State, lease: Bond, kind: number, amount: number): vo
     if (pay <= 0 || !to.alive) return;
     payer.store[kind] = payer.store[kind]! - pay;
     to.store[kind] = to.store[kind]! + pay;
+    tap(cur.way || 'lease', payer.id, to.id, kind, pay);
     payer = to; due = pay; cur = over;
   }
 }

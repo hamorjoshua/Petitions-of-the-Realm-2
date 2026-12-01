@@ -13,7 +13,7 @@ import { gather } from './processes/gather.ts';
 import { learn } from './processes/learn.ts';
 import { attend, settle } from './processes/mind.ts';
 import { sacred } from './processes/sacred.ts';
-import { kinOf } from './util.ts';
+import { kinOf, watcher } from './util.ts';
 import type { State } from './types.ts';
 
 /** One week, lived in place. The state given is changed and returned. */
@@ -21,18 +21,20 @@ export function advance(s: State, keepLog = false): State {
   const kinBefore = kinOf(s);
   // With a court, the week's record already holds the hearings.
   if (!keepLog) s.log = [];
-  sky(s, s);        // the forcing
-  grow(s);
-  make(s);
-  decay(s);
-  move(s, s);
-  bind(s);
-  attend(s);        // each hearth takes up the mind of the one who speaks for it
-  choose(s);
-  learn(s);         // beliefs are made, told and forgotten
-  sacred(s);        // holiness, stain, shrines and creeds
-  settle(s);        // what was learned is kept by people
-  gather(kinBefore, s);  // bodies form and dissolve
+  const w = watcher.after, after = (p: string): void => { if (w) w(p, s); };
+  after('begin');
+  sky(s, s); after('sky');          // the forcing
+  grow(s); after('grow');
+  make(s); after('make');
+  decay(s); after('decay');
+  move(s, s); after('move');
+  bind(s); after('bind');
+  attend(s); after('attend');       // each hearth takes up the mind of the one who speaks for it
+  choose(s); after('choose');
+  learn(s); after('learn');         // beliefs are made, told and forgotten
+  sacred(s); after('sacred');       // holiness, stain, shrines and creeds
+  settle(s); after('settle');       // what was learned is kept by people
+  gather(kinBefore, s); after('gather');  // bodies form and dissolve
   s.t++;
   if (s.t % 52 === 0) rollStatuteYear(s);
   return s;

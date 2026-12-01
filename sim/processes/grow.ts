@@ -5,7 +5,7 @@ import { clamp, pow } from '../math.ts';
 import { draw, normal } from '../rng.ts';
 import { BY_HARM, NN, NS, P, Rc, St } from '../tables.ts';
 import { askAhead, cover } from '../value.ts';
-import { bond, holdsByCell, near, rec } from '../util.ts';
+import { bond, holdsByCell, near, rec, tap } from '../util.ts';
 import type { Body, Cell, Person, State } from '../types.ts';
 
 /** What a cell can bear of one living or lying thing. */
@@ -71,6 +71,7 @@ export function grow(s: State): void {
       } else if (temp < r.kill && r.frost > 0 && x > 0) {
         const lost = r.frost * x;
         c.stock[k] = x - lost;
+        tap('frost', -1, i, k, lost);
         if (r.sown && lost > 5) {
           const e = rec(s, 'decay', { cell: i, kind2: k, q: lost });
           for (const h of holds.get(i) ?? []) for (const n of r.needs) s.bodies[h.a]!.why[n] = e.id;
@@ -87,6 +88,7 @@ export function grow(s: State): void {
       for (const [prey, each] of r.eats) {
         const want = each * x, got = Math.min(want, c.stock[prey]! * (r.catch ?? 0.5));
         c.stock[prey] = c.stock[prey]! - got;
+        tap('prey', k, i, prey, got);
         fed = Math.min(fed, got / want);
       }
       // Some feed on what people have laid by.
@@ -95,7 +97,7 @@ export function grow(s: State): void {
         let have = 0;
         for (const b of here) have += b.store[kind]!;
         const want = each * x, got = Math.min(want, have * (r.catch ?? 0.05));
-        if (have > 0) for (const b of here) b.store[kind] = b.store[kind]! * (1 - got / have);
+        if (have > 0) for (const b of here) { tap('pest', b.id, k, kind, b.store[kind]! * (got / have)); b.store[kind] = b.store[kind]! * (1 - got / have); }
         fed = Math.min(fed, got / want);
         if (got > 5) rec(s, 'decay', { cell: i, kind, q: got, kind2: k, q2: 2 });
       }

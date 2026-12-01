@@ -4,7 +4,7 @@
 import { designationAt } from '../regions.ts';
 import { BY_HARM, St, Kn, NEEDS, NK, NN, P, TOIL } from '../tables.ts';
 import { askAhead, cover, drive } from '../value.ts';
-import { around, bond, leaves, living, sheltered, setTie, dist, head, holdsByCell, kinOf, might, muster, rec, served as remember, struggle, tie, top, warm } from '../util.ts';
+import { around, bond, leaves, living, sheltered, setTie, dist, head, holdsByCell, kinOf, might, muster, rec, served as remember, struggle, tie, top, warm, tap } from '../util.ts';
 import { hitStatute, obeys, staffed, measureOf, rateOf, statute, dialAt } from '../court/court.ts';
 import type { Body, Bond, Person, State } from '../types.ts';
 
@@ -47,6 +47,7 @@ export function bind(s: State): void {
     }
     if (d <= 0) continue;
     boonDays.set(T.id, drawn + d);
+    tap('boon', T.id, L.id, -1, d);
     T.spent += d; L.spent -= d;
     if (d > bd.boon) T.overworked += d - bd.boon;
   }

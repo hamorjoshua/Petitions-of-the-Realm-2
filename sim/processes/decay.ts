@@ -4,7 +4,7 @@
 import { exp } from '../math.ts';
 import { BY_HARM, Kn, NEEDS, NK, NN, P, SERVING } from '../tables.ts';
 import { ask } from '../value.ts';
-import { bloodPriceWeight, bond, living, rec } from '../util.ts';
+import { bloodPriceWeight, bond, living, rec, tap } from '../util.ts';
 import type { State } from '../types.ts';
 
 export function decay(s: State): void {
@@ -25,9 +25,9 @@ export function decay(s: State): void {
         lack -= u * kn.serves[n]!;
       }
     }
-    for (let k = 0; k < NK; k++) if (used[k]! > 0) b.store[k] = Math.max(0, b.store[k]! - used[k]! * Kn[k]!.use);
+    for (let k = 0; k < NK; k++) if (used[k]! > 0) { const was = b.store[k]!; b.store[k] = Math.max(0, was - used[k]! * Kn[k]!.use); tap('use', b.id, -1, k, was - b.store[k]!); }
     // What was not used spoils by its keeping.
-    for (let k = 0; k < NK; k++) if (b.store[k]! > 0) b.store[k] = b.store[k]! * (1 - Kn[k]!.keep);
+    for (let k = 0; k < NK; k++) if (b.store[k]! > 0) { tap('spoil', b.id, -1, k, b.store[k]! * Kn[k]!.keep); b.store[k] = b.store[k]! * (1 - Kn[k]!.keep); }
     const met = R.map((r, n) => (r > 0 ? Math.min(1, got[n]! / r) : 1));
 
     // A person wears by what they lack and by their years, and mends when the wearing stops.

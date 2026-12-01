@@ -10,6 +10,8 @@ import { askAhead, cover } from '../sim/value.ts';
 import { BY_HARM, KINDS, NEEDS, P, RECIPES, St, TOIL } from '../sim/tables.ts';
 import { grown, head, top } from '../sim/util.ts';
 import { Readers, wayWords } from '../readers/readers.ts';
+import { Flows, type FlowWeek } from '../readers/flows.ts';
+import { PERIODS, VALVES, yearView, type Period } from './year.ts';
 import { placeName } from '../readers/names.ts';
 import { boardWater, connected, designationAt, neighbors } from '../sim/regions.ts';
 import { sealDesignation, revokeDesignation, inscribeDesignation, charterLimit, charterHolder, wordFar } from '../sim/court/court.ts';
@@ -464,7 +466,9 @@ let mode: Mode = 'cockpit';
 let speed: 0 | 1 | 5 | 20 = 0, acc = 0, lastFrame = 0, lastPaint = 0, weekChanged = false;
 let pressing = false, dirty = false;
 type Lens = 'want' | 'factions' | 'sacred' | 'jurisdiction' | 'ecology';
-let view: 'map' | 'chronicle' = 'map', deck: 'laws' | 'dials' | 'powers' | 'clerks' | 'chronicle' = 'laws', lens: Lens = 'want';
+/** The flows of the realm, week by week; the period the year view shows; the valve open on it. */
+let F = new Flows(), period: Period = 'year', valve = '';
+let view: 'year' | 'map' | 'chronicle' = 'year', deck: 'laws' | 'dials' | 'powers' | 'clerks' | 'chronicle' = 'laws', lens: Lens = 'want';
 /** Whether the dock's half-sheet is up, and whether the map key is showing. */
 let dockOpen = false, keyOpen = false;
 /** Where the river runs from each place, worked out once per realm. */
@@ -845,10 +849,33 @@ function mapView(): string {
 }
 /** The lens bar, and the key when asked for. */
 function lensBar(): string {
+  const views = `<nav class="lenstabs viewtabs"><button data-view="year" aria-pressed="${view === 'year'}">The year</button><button data-view="map" aria-pressed="${view === 'map'}">The land</button><span class="spacer"></span>${view === 'year' ? PERIODS.map(([p, t]) => `<button class="tlink" data-period="${p}" aria-pressed="${period === p}">${t}</button>`).join('') : ''}</nav>`;
+  if (view === 'year') return views;
+  return views + lensTabs();
+}
+/** A valve opened on the year: the control that acts on that flow, where the flow is. */
+function valveSheet(): string {
+  const c = s.court, v = VALVES[valve];
+  if (!v) return '';
+  const head = `<div class="bar"><strong>${esc(v.name)}</strong><button data-valve="${valve}" aria-label="Close">✕</button></div><p class="small soft">${esc(v.on)}</p>`;
+  if (!c) return `<div class="sheet valve-sheet">${head}<p class="small soft">In the Chronicle the realm runs without a Chancery, so nothing here can be changed.</p></div>`;
+  const law = (k: LawKey): string => { const row = STATUTES.find(r => r.key === k); return row ? statuteRow(row) : ''; };
+  const office = (slot: RealmSlot, what: string): string => {
+    const k = royalClerks(c).find(x => x.target.kind === 'slot' && x.target.slot === slot), free = royalClerks(c).some(freeClerk);
+    return `<div class="law row"><div class="lname"><strong>${slots[slot][0]}</strong><span class="small soft">${k ? (k.transit ? `clerk arriving in ${k.transit}w` : 'staffed') : free ? '2 weeks to arrive' : 'no clerk free'}</span></div><p class="opt-effect">${what}</p>${k ? `<button data-recall="${k.id}">Recall the clerk</button>` : `<button data-slot="${slot}" ${free ? '' : 'disabled'}>Send a clerk</button>`}</div>`;
+  };
+  const body = valve === 'boon' ? boonRow()
+    : valve === 'relief' ? law('hoarding') + office('purveyance', 'Feed starving houses from rich estates. The estates hold it against you.') + office('stay', 'Halt seizures for debt and cool the factions. New credit is chilled.')
+    : valve === 'rates' ? `<p class="small">Every good is valued in days of work when it changes hands. Making grain dear draws spare days toward the fields; making it cheap eases those who owe it.</p><button data-deck="dials">Open the schedule of rates</button>`
+    : law(valve as LawKey);
+  return `<div class="sheet valve-sheet${valve === 'relief' || valve === 'rates' ? '' : ' single'}">${head}${body}<p class="small soft">A change reaches the farthest houses in about ${wordWeeks()} weeks.</p></div>`;
+}
+function lensTabs(): string {
   const lenses = (['want', 'factions', 'sacred', 'jurisdiction', 'ecology'] as const).map(k => `<button data-lens="${k}" aria-pressed="${lens === k}">${({ want: 'Want', factions: 'Factions', sacred: 'Sacred', jurisdiction: 'Lords', ecology: 'Land' })[k]}</button>`).join('');
   return `<nav class="lenstabs">${lenses}<span id="lens-stat"></span><button class="tlink" data-key="1" aria-pressed="${keyOpen}" aria-label="Map key">?</button><button class="tlink" data-reset="1">Fit</button></nav>${keyOpen ? `<p class="key small">${LEGEND[lens]}<br>${lensCycle[lens]}</p>` : ''}`;
 }
 function sheet(): string {
+  if (view === 'year') return valve ? valveSheet() : '';
   if (picked < 0 || view !== 'map') return '';
   const i = picked, cell = s.cells[i]!, c = s.court, l = s.bodies.filter(b => b.alive && !b.parts.length && b.members.length && b.home === i);
   const act = (attr: string, t: string, why: string): string => `<button class="alink" ${attr} ${why ? `disabled title="${esc(why)}"` : ''}>${t}${why ? `<small>${esc(why)}</small>` : ''}</button>`;
@@ -911,16 +938,9 @@ function wordWeeks(): number {
   return Math.round(P.wordPace * Math.max(0, ...[...homes].map(i => wordFar(s, i))));
 }
 const wordNote = (): string => `<p class="small soft schedule-note">Aggrieved lords withhold the word from their country. Your word travels ${P.wordPace} weeks a place, from your seat and from clerks posted in the country. The farthest houses hear a change in about ${wordWeeks()} weeks; until then they live under the old one.</p>`;
-function lawsDeck(): string {
+/** One statute as a row of choices, as the Laws sheet shows it and as a valve on the year shows it. */
+function statuteRow(row: typeof STATUTES[number]): string {
   const pol = s.court!.policy;
-  const charters = pol.designations ?? [], limit = charterLimit(s.court!);
-  const charterList = `<section class="laws-charters"><button class="charter-draw" data-charter="toggle">+ Draw a Charter (${charters.length}/${limit})</button>
-    ${charters.map(d => `<div class="charter-row"><span>${esc(d.name)}</span><button class="alink" data-charter="revoke" data-charter-id="${d.id}" aria-label="Revoke ${esc(d.name)}">Revoke</button></div>`).join('')}</section>`;
-  return wordNote() + charterList + (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
-    const rows = STATUTES.filter(row => row.part === part), section = STATUTE_PARTS[part];
-    const count = rows.filter(row => pol.lawSetAt[row.key] >= 0 && pol.laws[row.key] !== row.none).length;
-    const open = document.querySelector<HTMLDetailsElement>(`details[data-part="${part}"]`)?.open;
-    return `<details class="statute-group" data-part="${part}" ${open ? 'open' : ''}><summary>${section.title}<small>${count} active</small></summary><p class="opt-effect">${section.summary}</p>` + rows.map(row => {
       const k = row.key, set = pol.lawSetAt[k] >= 0, val = set ? pol.laws[k] : row.none;
       const hits = pol.statuteHits?.[k] ?? 0, prev = pol.statuteHitsPrev?.[k] ?? 0;
       const status = val === row.none ? 'Customary' : hits ? hits+'× this year' : prev ? prev+'× last year' : 'Active · 0×';
@@ -938,7 +958,17 @@ function lawsDeck(): string {
       }
       return `<div class="law row"><div class="lname"><strong>${row.name}</strong>${pol.inscribed[k] ? '<span class="gilt" title="On the roll">◉</span>' : ''}${set && s.t-pol.lawSetAt[k]<52 ? '<span class="dot" title="Changing this law within the year is caprice"></span>' : ''}<span class="small soft stat-hits">${status}</span></div>
         <div class="seg">${row.options.map(([v,t]) => `<button data-law="${k}:${v}" aria-pressed="${val===v}">${t}</button>`).join('')}</div><p class="opt-effect">${esc(row.effects[val] ?? '')}</p></div>`;
-    }).join('')+'</details>';
+}
+function lawsDeck(): string {
+  const pol = s.court!.policy;
+  const charters = pol.designations ?? [], limit = charterLimit(s.court!);
+  const charterList = `<section class="laws-charters"><button class="charter-draw" data-charter="toggle">+ Draw a Charter (${charters.length}/${limit})</button>
+    ${charters.map(d => `<div class="charter-row"><span>${esc(d.name)}</span><button class="alink" data-charter="revoke" data-charter-id="${d.id}" aria-label="Revoke ${esc(d.name)}">Revoke</button></div>`).join('')}</section>`;
+  return wordNote() + charterList + (Object.keys(STATUTE_PARTS) as StatutePart[]).map(part => {
+    const rows = STATUTES.filter(row => row.part === part), section = STATUTE_PARTS[part];
+    const count = rows.filter(row => pol.lawSetAt[row.key] >= 0 && pol.laws[row.key] !== row.none).length;
+    const open = document.querySelector<HTMLDetailsElement>(`details[data-part="${part}"]`)?.open;
+    return `<details class="statute-group" data-part="${part}" ${open ? 'open' : ''}><summary>${section.title}<small>${count} active</small></summary><p class="opt-effect">${section.summary}</p>` + rows.map(statuteRow).join('')+'</details>';
   }).join('');
 }
 const rateLabel = (rate: number): string => rate === 1 ? '1.0× cust.' : rate + '×';
@@ -978,6 +1008,8 @@ const dialEffects: Record<string, Record<string,string>> = {
   titheCeiling: { 0: 'Households keep the entire yield that would have gone to the parish.', 0.05: 'The parish can take at most one twentieth of the yield, leaving more with producers.', 0.1: 'The parish can collect up to the customary tenth of the yield.', 0.15: 'The parish can collect up to 15% when its assessed share runs above the customary tenth.' },
   sanctuaryTerm: { 0: 'Holy ground gives fugitives no time under ordinary sanctuary protection.', 6: 'Fugitives have six weeks of sanctuary, the game’s forty-day term, before ordinary enforcement resumes.', 13: 'Fugitives have one season of protection from the first claim on holy ground.', '-1': 'Sanctuary has no time limit while the conditions for refuge hold.' }
 };
+const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${dialEffects[key]?.[cur] ?? hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
+const boonRow = (): string => pick('boonCap', String(s.court!.policy.dials.boonCap), [['0', '0d'], ['1', '1d'], ['2', '2d'], ['3', '3d'], ['6', 'Unchecked']], 'Lord’s boon-work cap', 'Applies at the next weekly labour call. A low cap relieves tenants and angers lords.');
 function dialsDeck(): string {
   const d = s.court!.policy.dials, rates = d.rates ?? KINDS.map(() => 1);
   const groups: [string, string[]][] = [['Food & Drink', ['grain', 'meat', 'haul', 'cured', 'brine', 'ale']], ['Fuel & Dress', ['timber', 'fleece', 'cloth']], ['Iron & Tools', ['ore', 'blade', 'coulter']]];
@@ -989,9 +1021,8 @@ function dialsDeck(): string {
     return `<div class="rate-row"><div class="rate-title"><label for="rate-${k}">${esc(name)}</label><div class="rate-meta"><span class="rate-cost">${rateCost(k, rate)}</span> · <output for="rate-${k}" class="rate-value${rate === 1 ? '' : ' adjusted'}">${value}</output></div></div>
       <input type="range" class="rate-slider" id="rate-${k}" min="-1" max="1" step="0.01" value="${Math.log2(rate)}" data-rate-kind="${k}" aria-valuetext="${value}"><small class="rate-tag">${rateTag(rate)}</small></div>`;
   };
-  const pick = (key: string, cur: string, opts: [string, string][], name: string, hint: string): string => `<div class="law row"><div class="lname"><strong>${name}</strong></div><div class="small soft hint">${dialEffects[key]?.[cur] ?? hint}</div><div class="seg">${opts.map(([v, t]) => `<button data-dial2="${key}:${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div></div>`;
   return `${wordNote()}
-    ${pick('boonCap', String(d.boonCap), [['0', '0d'], ['1', '1d'], ['2', '2d'], ['3', '3d'], ['6', 'Unchecked']], 'Lord’s boon-work cap', 'Applies at the next weekly labour call. A low cap relieves tenants and angers lords.')}
+    ${boonRow()}
     ${pick('tallageWeight', String(d.tallageWeight), [['0.5', 'Light'], ['1', 'Customary'], ['1.5', 'Heavy']], 'Purveyance Weight', 'How much grain an estate must deliver to each starving house. Heavier takings stir greater grievance.')}
     <div class="label">Schedule of assized rates</div><p class="small soft schedule-note">New dealings use these rates once word arrives. Every good is valued in days of labour, so any two goods exchange at the ratio of their rates. Below customary eases those who owe it and squeezes those who make it; above, the reverse.</p>
     ${groups.map(([g, ids]) => {
@@ -1106,10 +1137,11 @@ function paint(): void {
   swap('charter-bar',drawing ? charterBar() : '');
   swap('strip', strip());
   swap('lensbar', lensBar());
-  swap('legend', legend());
+  swap('legend', view === 'map' ? legend() : '');
   const defiant = Object.values(s.court?.policy.powers ?? {}).some(p => p.defiant);
   document.querySelector('[data-deck="powers"]')?.classList.toggle('alert', defiant);
-  if (!gesturing) swap('view', mapView());
+  if (!gesturing) swap('view', view === 'year' ? yearView(s, F, period, valve) : mapView());
+  document.getElementById('view')?.classList.toggle('year-host', view === 'year');
   swap('sheet', dockOpen ? '' : sheet());
   swap('deck', !dockOpen ? '' : deck === 'chronicle' ? chronicleView() : !s.court ? '' : deck === 'laws' ? lawsDeck() : deck === 'dials' ? dialsDeck() : deck === 'powers' ? powersDeck() : clerksDeck());
 }
@@ -1117,11 +1149,14 @@ function paint(): void {
 /** One week of the living realm: the court's reckoning, the realm lives, and the next week's matters are settled below by the laws. */
 function tickWeek(): void {
   const c = s.court;
+  F.open(s);
   if (c) {
     hear(s, []);
     for (const r of s.log) if (r.k === 'rule' && r.way && /^(Transferred|Dissolved) the /.test(r.way)) feed.push({t:s.t,major:true,text:esc(r.way)+'.'});
   }
+  F.listen(s);
   advance(s, true);
+  F.close(s);
   R.read(s);
   for (const r of s.log) {
     if (r.k === 'die' && r.need >= 0) eraStats.hunger++;
@@ -1160,7 +1195,7 @@ function closeEra(): void {
 const SAVE = 'vicarius-regis-realm';
 function save(): void {
   if (!s || mode === 'regency' || !document.getElementById('view')) return;
-  try { localStorage.setItem(SAVE, JSON.stringify({ v: 2, mode, s, events: R.events.slice(-300), feed: feed.slice(-200), hist, eras, eraFrom, eraStats, watched: [...watched], lens, deck })); } catch { /* full or blocked: the realm simply is not kept */ }
+  try { localStorage.setItem(SAVE, JSON.stringify({ v: 2, mode, s, events: R.events.slice(-300), feed: feed.slice(-200), hist, eras, eraFrom, eraStats, watched: [...watched], lens, deck, flows: F.weeks, view, period })); } catch { /* full or blocked: the realm simply is not kept */ }
 }
 function saved(): { mode: Mode; t: number; seed: number; souls: number } | null {
   try { const raw = localStorage.getItem(SAVE); if (!raw) return null; const j = JSON.parse(raw); return { mode: j.mode, t: j.s.t, seed: j.s.seed, souls: j.s.people.filter((p: { alive: boolean }) => p.alive).length }; } catch { return null; }
@@ -1182,7 +1217,9 @@ function resume(): void {
     if (s.court && s.court.seat === undefined) s.court.seat = s.bodies.find(b => b.alive && b.rank === 'bailiff')?.home ?? Math.floor(s.cells.length / 2); R.events = j.events ?? []; mode = j.mode; feed = j.feed ?? []; hist = j.hist ?? []; eras = j.eras ?? []; eraFrom = j.eraFrom ?? 0; eraStats = j.eraStats ?? eraStats;
     watched.clear(); for (const w of j.watched ?? []) watched.add(w);
     lens = j.lens ?? 'want'; deck = (['laws', 'dials', 'clerks', 'powers', 'chronicle'].includes(j.deck) ? j.deck : j.deck === 'decrees' ? 'clerks' : 'laws'); dockOpen = false;
-    over = ''; speed = 0; picked = -1; view = 'map'; openGauge = ''; zoom = 1; panX = 0; panY = 0;
+    F = new Flows(); F.weeks = Array.isArray(j.flows) ? (j.flows as FlowWeek[]) : []; valve = '';
+    period = (['year', 'season', 'last'] as const).includes(j.period) ? j.period : 'year';
+    over = ''; speed = 0; picked = -1; view = j.view === 'map' ? 'map' : 'year'; openGauge = ''; zoom = 1; panX = 0; panY = 0;
     shell();
   } catch { welcome(); }
 }
@@ -1243,6 +1280,7 @@ function selectTile(cell: number): void {
   if (cell >= 0) savedCamera ??= { zoom, panX, panY };
   else if (savedCamera) { ({ zoom, panX, panY } = savedCamera); savedCamera = undefined; }
   picked = cell; dockOpen = false;
+  if (cell >= 0 && view !== 'map') { view = 'map'; valve = ''; }
   const sheet = document.getElementById('sheet')!;
   sheet.classList.toggle('anchored', picked >= 0);
   paint();
@@ -1373,7 +1411,10 @@ function cockpitClick(b: HTMLButtonElement): boolean {
   if (b.dataset.gauge !== undefined) { openGauge = openGauge === b.dataset.gauge ? '' : (b.dataset.gauge as typeof openGauge); paint(); return true; }
   if (b.dataset.home) { save(); speed = 0; welcome(); return true; }
   if (b.dataset.watch) { const k = b.dataset.watch; if (watched.has(k)) watched.delete(k); else watched.add(k); paint(); return true; }
-    if (b.dataset.deck) { if (savedCamera) selectTile(-1); const d = b.dataset.deck as typeof deck; dockOpen = !(dockOpen && deck === d); deck = d; paint(); return true; }
+  if (b.dataset.valve !== undefined) { valve = valve === b.dataset.valve ? '' : b.dataset.valve; dockOpen = false; paint(); return true; }
+  if (b.dataset.view) { view = b.dataset.view as typeof view; valve = ''; if (view === 'year' && picked >= 0) selectTile(-1); paint(); save(); return true; }
+  if (b.dataset.period) { period = b.dataset.period as Period; paint(); return true; }
+    if (b.dataset.deck) { valve = ''; if (savedCamera) selectTile(-1); const d = b.dataset.deck as typeof deck; dockOpen = !(dockOpen && deck === d); deck = d; paint(); return true; }
   if (b.dataset.key) { keyOpen = !keyOpen; paint(); return true; }
   if (b.dataset.lens) { browsingShires = false; lens = b.dataset.lens as Lens; paint(); return true; }
   if (b.dataset.reset) { if (savedCamera) selectTile(-1); zoom = 1; panX = 0; panY = 0; applyZoom(); paint(); return true; }
@@ -1448,7 +1489,8 @@ function start(seed: number, side: number, souls: number, years: number): void {
     }
     if (mode === 'regency') { document.body.classList.remove('cockpit-on'); openCourt(s); openWeek(); render(); return; }
     if (mode === 'cockpit') { openCourt(s, 'cockpit'); audience(s); s.log = []; }
-    speed = 0; feed = []; picked = -1; view = 'map'; deck = 'laws'; dockOpen = false; hist = []; soulsAtFirst = 0; eras = []; eraFrom = s.t; openGauge = ''; watched.clear();
+    F = new Flows(); valve = ''; period = 'year';
+    speed = 0; feed = []; picked = -1; view = 'year'; deck = 'laws'; dockOpen = false; hist = []; soulsAtFirst = 0; eras = []; eraFrom = s.t; openGauge = ''; watched.clear();
     eraStats = { pop: s.people.filter(p => p.alive).length, hunger: 0, withdrawals: 0, shrines: 0, floods: 0, defied: 0 };
     shell(); save();
   };

@@ -475,3 +475,23 @@ test('older saves migrate the seat and travelling proclamations independently', 
   assert.equal(pol.laws.tithe,'0.05');
   const once=JSON.stringify(pol); migrateBoard(s); assert.equal(JSON.stringify(pol),once);
 });
+
+test('the watcher changes nothing, and the flows it reads balance', async () => {
+  const { advance } = await import('../sim/step.ts');
+  const { Flows, total, HOLDERS } = await import('../readers/flows.ts');
+  const a = found(5), b = found(5), F = new Flows(200);
+  const grain = (g: Record<string, number>): number => HOLDERS.reduce((x, h) => x + g[h]!, 0);
+  F.open(b); F.listen(b); advance(b); F.close(b); advance(a);
+  for (let w = 1; w < 120; w++) {
+    advance(a);
+    F.open(b); F.listen(b); advance(b); F.close(b);
+    assert.equal(JSON.stringify(b), JSON.stringify(a), `week ${w}: watching changed the realm`);
+  }
+  for (let i = 1; i < F.weeks.length; i++) {
+    const prev = F.weeks[i - 1]!, w = F.weeks[i]!, f = total([w]).f, g = (k: string): number => f[k] ?? 0;
+    const field = prev.standing + g('grew') + g('sown') - g('reaped') - g('frost') - g('blight') - g('field flood');
+    assert.ok(Math.abs(field - w.standing) < 1e-6 * Math.max(1, w.standing), `week ${w.t}: the field does not balance`);
+    const store = grain(prev.grain) - g('sown') + g('reaped') - g('eaten grain') - g('spoiled grain') - g('brewed') - g('store flood grain') - g('vermin grain');
+    assert.ok(Math.abs(store - grain(w.grain)) < 1e-6 * Math.max(1, grain(w.grain)), `week ${w.t}: the grain stores do not balance`);
+  }
+});

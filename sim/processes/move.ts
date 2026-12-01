@@ -4,7 +4,7 @@
 import { freeByLaw, grieve, hitStatute } from '../court/court.ts';
 import { acrossPale } from '../regions.ts';
 import { Kn, NK, NS, P, St } from '../tables.ts';
-import { hearthIndex, holdsByCell, near, rec } from '../util.ts';
+import { hearthIndex, holdsByCell, near, rec, tap } from '../util.ts';
 import { bear } from './grow.ts';
 import type { Cell, State } from '../types.ts';
 
@@ -62,6 +62,7 @@ export function move(prev: State, s: State): void {
       if (!r.drowns || c.stock[k]! <= 0) continue;
       const lost = c.stock[k]! * Math.min(0.8, r.drowns * c.flood);
       c.stock[k] = c.stock[k]! - lost;
+      tap('flood', -1, i, k, lost);
       if (lost <= 5) continue;
       const e = rec(s, 'decay', { cell: i, kind2: k, q: lost, q2: 1 });
       for (const h of holds.get(i) ?? []) for (const need of r.needs) s.bodies[h.a]!.why[need] = e.id;
@@ -70,7 +71,7 @@ export function move(prev: State, s: State): void {
       if (!b.alive || b.home !== i || b.parts.length) continue;
       const share = Math.min(0.3, 0.1 * c.flood);
       let lost = 0;
-      for (let k = 0; k < NK; k++) if (!Kn[k]!.fixed && b.store[k]! > 0) { lost += b.store[k]! * share; b.store[k] = b.store[k]! * (1 - share); }
+      for (let k = 0; k < NK; k++) if (!Kn[k]!.fixed && b.store[k]! > 0) { lost += b.store[k]! * share; tap('flood', b.id, -1, k, b.store[k]! * share); b.store[k] = b.store[k]! * (1 - share); }
       if (lost > 5) rec(s, 'decay', { a: b.id, cell: i, q: lost, q2: 1 });
       if (lost > 5 && up >= 0 && s.cells[up]!.clearedBy !== b.id) b.harmedBy = { by: s.cells[up]!.clearedBy, cell: up, loss: lost, t: s.t };
     }

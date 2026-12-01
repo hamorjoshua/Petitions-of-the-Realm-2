@@ -17,6 +17,7 @@ node harness/run.ts measures 30 1,2,3   # the measures over several realms
 node harness/run.ts hearth 12 30 1   # one house: what it did and suffered, and its cover each year
 node harness/run.ts cell 45 30 1     # one cell: what stood on it, who held it, who worked it
 node harness/run.ts years 30 1       # raw yearly counts of every act
+node harness/ledger.ts 6 1           # a Chancery realm's flows, season by season, weighed from outside the rules
 ```
 
 Node 22.18 or later runs the TypeScript directly. Thirty years of one realm takes 20 to 30 seconds.
@@ -32,6 +33,8 @@ Node 22.18 or later runs the TypeScript directly. Thirty years of one realm take
 | `sim/processes/` | `sky` (the forcing), `grow`, `make`, `decay`, `move`, `bind`, `choose`, `gather` |
 | `sim/value.ts` | Cover of each need in weeks, and what more of anything is worth to a body |
 | `readers/readers.ts` | The readers: they recognise famines, feuds, flights, failed crops and the like from the record, and follow causes back. The only place a situation is named |
+| `readers/flows.ts` | The flows: what moved each week, by kind and by holder, read through the watcher |
+| `ui/year.ts` | The year view: the cycle drawn as flows, with valves |
 | `harness/run.ts` | The commands above |
 | `test/` | Determinism, purity, designated chance, conservation, the two rules about the rules, and that readers cannot change the state |
 
@@ -537,6 +540,21 @@ Played, the court was monotonous: every house wanted the same thing, so every ma
 The number of choices on a matter stays at two to four.
 
 One reign on a small realm with a court that tries every cut in turn: of 183 matters, 49 were houses in want, 29 feared ground, 31 concerned the price of blood, 19 asked leave for a sole right and 14 asked that one be broken. A court that always granted charters drew 43 complaints against them in thirty weeks. The scripted-court measures have not been re-run.
+
+## The year on screen
+
+The Chancery now opens on **the year**: the realm's cycle of reproduction drawn as flows, with the map one tap away under **The land**.
+
+- **Work.** The days of every house in the period, divided by kind: their own fields, lords' and church work (with the boon-work called from tenants), netting, felling, herds, crafts, rest.
+- **The cycle of grain and food.** Corn grows in the field and is either reaped or lost to the frost. The reaped corn is drawn as strands by who ends up with it (kept by the houses that reaped it, lords, church, Crown). Stores take in fish and meat, and send out what is eaten, what spoils or is lost, what is brewed, and the seed that goes back to the field. Every band is to scale.
+- **The race.** Once the growing weeks are over, a line reckons how much standing corn the reapers will get in before the frosts usually come, at the last month's pace.
+- **The clock.** The year as a ring of weeks from the almanac: the weeks corn grows and the weeks frost usually comes, from the seasonal mean alone, never from the weather to come.
+- **Grain between houses.** Repaid on debts, traded, given, taken by force, and moved to hungry houses by the Chancery.
+- **Valves.** Each law or office that acts on a flow sits on that flow: the boon-work cap on lords' work and the lords' strand; the stints on netting, felling and the herds; rest for worn ground on the seed; the tithe on the church's strand; terms of credit on debts; hoarding, purveyance and the stay on relief; the assized rates on trade. Tapping one opens that control where the flow is.
+
+How it is read: the rules report what moved to a watcher in `sim/util.ts` (dues as they are paid, boon days, frost, pests, floods, what is eaten and what spoils), and `advance` tells it when each process ends. Nothing in the rules reads the watcher back. `readers/flows.ts` turns this into a ledger of weeks.
+
+How it is checked: a realm watched and a realm unwatched are identical, week for week (the last test, and over six years of two Chancery realms by hand); the field and the grain stores balance exactly every week; `harness/ledger.ts` measures the same flows from outside the rules, by weighing every store and crop before and after each process, and agrees. The reader adds no measurable time to a week.
 
 ## Known gaps
 
